@@ -1,12 +1,14 @@
 import { node, preset, remesh, validateModel } from './model.js';
 import { drawMesh, drawHistory, placement } from './drawing.js';
 import { geometryPanel } from './geometry-panel.js';
+import { decodeWorkspace, validateWorkspace, workspaceEngine, workspaceMaxBytes, workspaceSchema } from './workspace.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const fields = ['width', 'height', 'nx', 'ny', 'young', 'poisson', 'thickness'];
 const optimizationInputs = ['method', 'volume-param', 'radius', 'penalty', 'seed'];
+const workspaceSlot = 'topomeld-workspace-v1';
 const toolHelp = {
   inspect: '悬停查看单元数值。点击节点查看边界条件。',
   solid: '拖动填充可优化材料。',
@@ -217,8 +219,12 @@ function changeFrame(next) {
   cursor = next;
 }
 
-function initWorker() {
-  worker = new Worker(new URL('./solver-worker.js', import.meta.url), { type: 'module' });
+function newWorker() {
+  return new Worker(new URL('./solver-worker.js', import.meta.url), { type: 'module' });
+}
+
+function bindWorker(next) {
+  worker = next;
   worker.onmessage = ({ data }) => {
     busy = false;
     if (data.error) {
@@ -251,7 +257,7 @@ function initWorker() {
 }
 
 function send(action, data) {
-  if (!worker) initWorker();
+  if (!worker) bindWorker(newWorker());
   busy = true;
   worker.postMessage({ action, ...data });
   refresh();
@@ -489,6 +495,85 @@ function guarded(action) {
   };
 }
 
+function archiveWorkspace() {
+  return JSON.stringify(validateWorkspace({
+    schema: workspaceSchema, engine: workspaceEngine, model, settings: params(),
+    limit: numeric('limit'), view, linear: Boolean(linear), cursor,
+    display: { grid: $('grid').checked, animation: $('deform-motion').checked,
+      threshold: numeric('geometry-threshold'), pads: $('geometry-pads').checked },
+    run: frames.length ? { params: runParams, checkpoints: frames.map(frame => frame.result.compliance) } : null,
+    reference: pinned ? { label: pinned.label, volume: pinned.volume, compliance: pinned.result.compliance,
+      maxDisplacement: pinned.result.maxDisplacement } : null,
+  }), null, 2);
+}
+
+function restoreWorkspace(text) {
+  const archive = decodeWorkspace(text);
+  if (!window.confirm('恢复「' + archive.model.name + '」将替换本标签页的工作区。确定恢复？')) {
+    status('已取消恢复。');
+    return;
+  }
+  const dialog = $('workspace-progress');
+  const progress = $('workspace-progress-text');
+  const candidate = newWorker();
+  const finish = () => {
+    dialog.onclose = null;
+    dialog.close();
+  };
+  const fail = message => {
+    candidate.terminate();
+    finish();
+    status(message, true);
+  };
+  dialog.onclose = () => {
+    candidate.terminate();
+    status('已取消恢复。');
+  };
+  candidate.onerror = () => fail('恢复线程启动失败。');
+  candidate.onmessage = ({ data }) => {
+    if (!dialog.open) return;
+    if (data.error) {
+      fail(data.error);
+      return;
+    }
+    if (data.progress) {
+      progress.textContent = '已重建 ' + data.progress.done + ' / ' + data.progress.total + ' 帧…';
+      return;
+    }
+    discardResults();
+    bindWorker(candidate);
+    model = archive.model;
+    selected = null;
+    linear = data.restored.solid ? { result: data.restored.solid, volume: 1 } : null;
+    frames = data.restored.frames;
+    cursor = archive.cursor;
+    runParams = archive.run?.params ?? null;
+    sessionKey = runParams ? JSON.stringify(runParams) : '';
+    if (archive.reference) {
+      const { label, volume, compliance, maxDisplacement } = archive.reference;
+      pinned = { label, volume, result: { compliance, maxDisplacement } };
+    }
+    $('method').value = archive.settings.method;
+    $('volume-param').value = archive.settings.volume * 100;
+    $('radius').value = archive.settings.radius;
+    $('penalty').value = archive.settings.penalty;
+    $('seed').value = archive.settings.seed;
+    $('limit').value = archive.limit;
+    $('grid').checked = archive.display.grid;
+    $('deform-motion').checked = archive.display.animation;
+    $('geometry-threshold').value = archive.display.threshold;
+    $('geometry-pads').checked = archive.display.pads;
+    syncFields();
+    setTool('inspect');
+    setView(archive.view);
+    finish();
+    status('工作区已恢复 · ' + frames.length + ' 帧。');
+  };
+  progress.textContent = '正在验证并重建求解状态…';
+  dialog.showModal();
+  candidate.postMessage({ action: 'restore', workspace: archive });
+}
+
 $('load-preset').onclick = () => applyModel(preset($('preset').value));
 $('apply-model').onclick = guarded(() => {
   const input = Object.fromEntries(fields.map(id => [id, numeric(id)]));
@@ -561,7 +646,12 @@ $('file').onchange = guarded(async () => {
   $('file').value = '';
   if (!file) return;
   if (file.size > 64 * 1024 * 1024) throw new Error('JSON 文件超过 64 MB。');
-  const value = JSON.parse(await file.text());
+  const text = await file.text();
+  const value = JSON.parse(text);
+  if (typeof value?.schema === 'string' && value.schema.startsWith('topomeld.workspace.')) {
+    restoreWorkspace(text);
+    return;
+  }
   applyModel(value?.model ?? value);
 });
 $('save').onclick = guarded(() => {
@@ -572,6 +662,31 @@ $('restore').onclick = guarded(() => {
   const saved = localStorage.getItem('topomeld-model-v1');
   if (!saved) throw new Error('此浏览器还没有保存的模型。');
   applyModel(JSON.parse(saved));
+});
+$('workspace').onchange = guarded(() => {
+  const action = $('workspace').value;
+  $('workspace').value = '';
+  if (action === 'import') $('workspace-file').click();
+  if (action === 'export') {
+    download('topomeld-workspace.json', 'application/json', archiveWorkspace());
+    status('已发起工作区下载。');
+  }
+  if (action === 'save') {
+    localStorage.setItem(workspaceSlot, archiveWorkspace());
+    status('完整工作区已保存到此浏览器。');
+  }
+  if (action === 'restore') {
+    const saved = localStorage.getItem(workspaceSlot);
+    if (!saved) throw new Error('此浏览器还没有工作区存档。');
+    restoreWorkspace(saved);
+  }
+});
+$('workspace-file').onchange = guarded(async () => {
+  const [file] = $('workspace-file').files;
+  $('workspace-file').value = '';
+  if (!file) return;
+  if (file.size > workspaceMaxBytes) throw new Error('工作区存档超过 512 KiB。');
+  restoreWorkspace(await file.text());
 });
 $('export').onchange = guarded(() => {
   const kind = $('export').value;

@@ -119,3 +119,6 @@ button[aria-pressed=true] { color: var(--orange); background: #3a2c21; border-co
 .geometry-results th:first-child, .geometry-results td:first-child { text-align: left; }
 .geometry-results td:not(:first-child) { font-family: var(--mono); color: var(--mint); }
 #geometry-status.error { color: #ffa18c; }
+#workspace-progress { color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 18px; width: min(360px, 92vw); }
+#workspace-progress p { margin-bottom: 14px; color: var(--muted); }
+#workspace-progress::backdrop { background: #101617b8; }

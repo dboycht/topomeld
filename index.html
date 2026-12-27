@@ -13,6 +13,12 @@
     <div class="file-actions">
       <button id="open">导入 JSON</button><input id="file" type="file" accept=".json,application/json" hidden>
       <button id="save">本地保存</button><button id="restore">读取存档</button>
+      <select id="workspace" aria-label="工作区存档">
+        <option value="">工作区 ▾</option><option value="save">本地保存工作区</option>
+        <option value="restore">恢复本地工作区</option><option value="export">导出工作区 JSON</option>
+        <option value="import">导入工作区 JSON</option>
+      </select>
+      <input id="workspace-file" type="file" accept=".json,application/json" hidden>
       <select id="export" aria-label="导出"><option value="">导出 ▾</option><option value="model">模型 JSON</option><option value="run">结果、历史 JSON</option><option value="csv">历史 CSV</option><option value="image">当前视图 PNG</option></select>
     </div>
     <span class="local"><i></i> 本地工作区</span>
@@ -155,6 +161,11 @@
     </aside>
   </main>
   <footer class="bottom"><span>二维平面应力 · 线弹性 · 小变形</span><span id="version"></span><span>教育与概念设计</span></footer>
+  <dialog id="workspace-progress" aria-labelledby="workspace-heading">
+    <h2 id="workspace-heading">恢复工作区</h2>
+    <p id="workspace-progress-text" role="status">正在验证并重建求解状态…</p>
+    <form method="dialog"><button>取消恢复</button></form>
+  </dialog>
   <script type="module" src="/src/app.js"></script>
 </body>
 </html>

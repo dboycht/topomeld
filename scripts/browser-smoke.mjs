@@ -52,9 +52,13 @@ try {
   let id = 0;
   const pending = new Map();
   const runtimeErrors = [];
+  let confirmRestore = false;
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data);
     if (message.method === 'Runtime.exceptionThrown') runtimeErrors.push(message.params);
+    if (message.method === 'Page.javascriptDialogOpening') {
+      void call('Page.handleJavaScriptDialog', { accept: confirmRestore });
+    }
     if (!pending.has(message.id)) return;
     const [accept, reject] = pending.get(message.id);
     pending.delete(message.id);
@@ -227,6 +231,57 @@ try {
   await click('#play');
   await untilText('status', '已达到迭代上限');
   assert.equal(await text('compliance'), genetic);
+
+  await input('seek', 1, 'input');
+  await click('#pin');
+  const reference = await text('comparison');
+  await input('workspace', 'save');
+  await input('workspace', 'export');
+  const workspaceFile = resolve(temp, 'topomeld-workspace.json');
+  const archive = JSON.parse(await eventually(() => readFile(workspaceFile, 'utf8'), 'workspace download'));
+  assert.equal(archive.cursor, 1);
+  assert.equal(archive.run.checkpoints.length, 4);
+  await call('Page.reload');
+  await untilText('status', '编辑模型');
+  await input('preset', 'bridge');
+  await click('#load-preset');
+  await input('workspace', 'restore');
+  await untilText('status', '已取消恢复');
+  await untilText('title', '简支桥架');
+
+  const { root: reloadedRoot } = await call('DOM.getDocument');
+  const { nodeId: workspaceInput } = await call('DOM.querySelector', {
+    nodeId: reloadedRoot.nodeId, selector: '#workspace-file',
+  });
+  const uploadWorkspace = path => call('DOM.setFileInputFiles', { nodeId: workspaceInput, files: [path] });
+  const oversized = resolve(temp, 'oversized.json');
+  await writeFile(oversized, ' '.repeat(512 * 1024 + 1));
+  await uploadWorkspace(oversized);
+  await untilText('status', '超过 512 KiB');
+  const incompatible = resolve(temp, 'incompatible.json');
+  await writeFile(incompatible, JSON.stringify({ ...archive, engine: 'future-engine' }));
+  await uploadWorkspace(incompatible);
+  await untilText('status', '版本不兼容');
+  confirmRestore = true;
+  const corrupt = resolve(temp, 'corrupt.json');
+  await writeFile(corrupt, JSON.stringify({ ...archive, run: { ...archive.run, checkpoints: [1, 2, 3, 4] } }));
+  await uploadWorkspace(corrupt);
+  await untilText('status', '历史柔度与存档不一致');
+  await untilText('title', '简支桥架');
+
+  await input('workspace', 'restore');
+  await untilText('status', '工作区已恢复');
+  assert.equal(await text('frame-label'), '1 / 3');
+  assert.equal(await text('comparison'), reference);
+  await click('#load-preset');
+  await uploadWorkspace(workspaceFile);
+  await untilText('status', '工作区已恢复');
+  assert.equal(await text('frame-label'), '1 / 3');
+  assert.equal(await text('comparison'), reference);
+  await click('#play');
+  await untilText('status', '已达到迭代上限');
+  assert.equal(await text('compliance'), genetic);
+  assert.equal(await text('frame-label'), '3 / 3');
 
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await delay(220);
