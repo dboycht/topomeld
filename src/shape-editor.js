@@ -1,4 +1,5 @@
 import { decodeGeometry, polygonPoints, previewImport, previewShape } from './model-geometry.js';
+import { decodeSvg } from './svg-geometry.js';
 
 export function shapeEditor({ getModel, onApply, onPick, onDraw, format }) {
   const $ = id => document.getElementById('shape-' + id);
@@ -34,6 +35,7 @@ export function shapeEditor({ getModel, onApply, onPick, onDraw, format }) {
     if (!enabled) return;
     const model = getModel();
     try {
+      if (isImport() && !source) throw new Error('请选择有效的几何文件。');
       if (type() === 'polygon') {
         const text = $('points').value.trim();
         const count = text ? text.split(/\r?\n/).filter(line => line.trim()).length : 0;
@@ -55,9 +57,11 @@ export function shapeEditor({ getModel, onApply, onPick, onDraw, format }) {
         detached.supports ? detached.supports + ' 个支撑脱离材料' : '',
         ...detached.cases.map(item => '「' + item.name + '」' + item.count + ' 个载荷脱离材料'),
       ].filter(Boolean);
-      const note = clipped ? '，含裁切' : '，面积偏差 ' + (100 * (sampledArea / idealArea - 1)).toFixed(1) + '%';
-      message('轮廓 ' + format(idealArea) + ' mm² · 网格采样 ' + format(sampledArea) + ' mm²' + note
-        + ' · 应用后材料 ' + format(materialArea) + ' mm² · ' + changed + ' 格变化'
+      const note = clipped ? '，含裁切' : idealArea == null ? '' : '，面积偏差 ' + (100 * (sampledArea / idealArea - 1)).toFixed(1) + '%';
+      const summary = idealArea == null
+        ? 'SVG 中心采样 ' + format(materialArea) + ' mm² · 保留 ' + preview.model.mask.filter(v => v === 2).length + ' 格'
+        : '轮廓 ' + format(idealArea) + ' mm² · 网格采样 ' + format(sampledArea) + ' mm² · 应用后材料 ' + format(materialArea) + ' mm²';
+      message(summary + note + ' · ' + changed + ' 格变化'
         + (native() ? ' · 支撑和各工况载荷按相对位置迁移' : '')
         + (warnings.length ? ' · ' + warnings.join('，') : ''), warnings.length > 0);
       $('apply').disabled = !changed && !revisedGrid;
@@ -75,12 +79,14 @@ export function shapeEditor({ getModel, onApply, onPick, onDraw, format }) {
   }
 
   function startImport(text) {
-    source = decodeGeometry(text);
+    const svg = text.trimStart().startsWith('<');
+    source = svg ? decodeSvg(text) : decodeGeometry(text);
     $('type').querySelector('[value=import]').disabled = false;
     $('type').value = 'import';
     $('native').checked = true;
-    $('source').textContent = '源 ' + format(source.width) + ' × ' + format(source.height)
-      + ' mm · 厚 ' + format(source.thickness) + ' mm · ' + source.nx + ' × ' + source.ny + ' 单元 · 左下原点，Y 向上';
+    $('source').textContent = (svg ? 'SVG ' : '源 ') + format(source.width) + ' × ' + format(source.height)
+      + (source.nx ? ' mm · 厚 ' + format(source.thickness) + ' mm · ' + source.nx + ' × ' + source.ny + ' 单元'
+        : ' mm · 沿用当前网格和厚度') + (svg ? ' · 已转为 Y 向上' : ' · 左下原点，Y 向上');
     writeBox(0, 0, source.width, source.height);
     layout();
     update();
@@ -126,6 +132,12 @@ export function shapeEditor({ getModel, onApply, onPick, onDraw, format }) {
     preview: () => enabled ? preview : null,
     draft: () => enabled ? partial : [],
     startImport, canvasStart, canvasMove,
+    clearImport() {
+      source = null;
+      $('source').textContent = '';
+      $('type').querySelector('[value=import]').disabled = true;
+      if (isImport()) update();
+    },
     endDrag() { start = null; },
   };
 }

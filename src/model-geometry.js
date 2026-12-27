@@ -227,17 +227,23 @@ export function previewImport(model, doc, mapping) {
       && [width, height].every(value => bounded(value, 1e-6, sizeLimit)), '请输入有效的导入位置与尺寸。');
   }
   const base = native
-    ? remesh({ ...model, width: doc.width, height: doc.height, thickness: doc.thickness }, doc.nx, doc.ny)
+    ? remesh({ ...model, width: doc.width, height: doc.height, thickness: doc.thickness ?? model.thickness },
+      doc.nx ?? model.nx, doc.ny ?? model.ny)
     : model;
   const [left, bottom, w, h] = native ? [0, 0, doc.width, doc.height] : [x, y, width, height];
-  const shape = { area: doc.area * (w / doc.width) * (h / doc.height), rings: doc.rings.map(ring =>
+  const shape = { area: doc.area == null ? null : doc.area * (w / doc.width) * (h / doc.height), rings: doc.rings.map(ring =>
     ring.map(([px, py]) => [left + px * w / doc.width, bottom + py * h / doc.height])) };
   const mask = Array.from({ length: base.nx * base.ny }, (_, i) => {
     const sx = ((i % base.nx + 0.5) * base.width / base.nx - left) / w;
     const sy = ((Math.floor(i / base.nx) + 0.5) * base.height / base.ny - bottom) / h;
     if (sx < 0 || sx >= 1 || sy < 0 || sy >= 1) return 0;
+    if (doc.sample) return doc.sample(sx * doc.width, sy * doc.height);
     return doc.mask[Math.floor(sy * doc.ny) * doc.nx + Math.floor(sx * doc.nx)];
   });
+  if (doc.sample) {
+    requireValue(mask.some(Boolean), 'SVG 未覆盖任何单元中心，请检查位置、缩放与网格。');
+    requireValue(!doc.hasKeep || mask.includes(2), 'SVG 保留区没有覆盖单元中心，请检查位置、缩放与网格。');
+  }
   const ideal = describe({ ...base, mask }, base.mask, shape, mask.filter(Boolean).length);
   return { ...ideal, native, imported: true };
 }

@@ -3,7 +3,7 @@ import { drawMesh, drawHistory, drawShapePreview, placement } from './drawing.js
 import { geometryPanel } from './geometry-panel.js';
 import { decodeWorkspace, validateWorkspace, workspaceEngine, workspaceMaxBytes, workspaceSchema } from './workspace.js';
 import { caseField, nodeMagnitude } from './case-fields.js';
-import { geometryDocument, thresholdGeometry } from './geometry.js';
+import { geometryDocument, geometrySvg, thresholdGeometry } from './geometry.js';
 import { geometryMaxBytes } from './model-geometry.js';
 import { shapeEditor } from './shape-editor.js';
 
@@ -623,10 +623,11 @@ function serialize(frame) {
 function exportFile(kind) {
   const frame = current();
   if (kind === 'model') download('topomeld-model.json', 'application/json', JSON.stringify(model, null, 2));
-  if (kind === 'shape') {
+  if (kind === 'shape' || kind === 'svg') {
     if (!model.mask.some(Boolean)) throw new Error('模型没有可导出的材料。');
     const outline = thresholdGeometry(model, new Float64Array(model.mask.length), 0);
-    download('topomeld-material-geometry.json', 'application/json', JSON.stringify(geometryDocument(outline), null, 2));
+    if (kind === 'svg') download('topomeld-material.svg', 'image/svg+xml', geometrySvg(outline));
+    else download('topomeld-material-geometry.json', 'application/json', JSON.stringify(geometryDocument(outline), null, 2));
   }
   if (kind === 'run') {
     if (!frame) throw new Error('请先求解，再导出结果。');
@@ -690,6 +691,8 @@ function restoreWorkspace(text) {
     status(message, true);
   };
   dialog.onclose = () => {
+    // A queued close from a rejected archive can arrive after a new restore starts.
+    if (dialog.open) return;
     candidate.terminate();
     status('已取消恢复。');
   };
@@ -861,7 +864,8 @@ $('geometry-file').onchange = guarded(async () => {
   const [file] = $('geometry-file').files;
   $('geometry-file').value = '';
   if (!file) return;
-  if (file.size > geometryMaxBytes) throw new Error('几何 JSON 超过 2 MiB。');
+  shapes.clearImport();
+  if (file.size > geometryMaxBytes) throw new Error('几何文件超过 2 MiB。');
   shapes.startImport(await file.text());
   setTool('shape');
 });

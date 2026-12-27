@@ -96,11 +96,12 @@ export function geometryDocument(geometry, iteration) {
 }
 
 export function geometrySvg(geometry) {
-  const { width, height } = geometry.model;
-  const number = value => Number(value.toPrecision(13));
-  const path = geometry.rings.map(({ points }) => 'M '
-    + points.map(([x, y]) => number(x) + ' ' + number(height - y)).join(' L ') + ' Z').join(' ');
-  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + number(width) + 'mm" height="'
-    + number(height) + 'mm" viewBox="0 0 ' + number(width) + ' ' + number(height) + '">\n'
-    + '  <path fill="#202d2c" fill-rule="evenodd" d="' + path + '"/>\n</svg>\n';
+  const { width, height, nx, ny, thickness, rings, keepRings } = geometryDocument(geometry);
+  const path = list => list.map(({ points }) => 'M '
+    + points.map(([x, y]) => x + ' ' + (height - y)).join(' L ') + ' Z').join(' ');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}mm" height="${height}mm" `
+    + `viewBox="0 0 ${width} ${height}" data-nx="${nx}" data-ny="${ny}" data-thickness="${thickness}">\n`
+    + `  <path fill="#202d2c" fill-rule="evenodd" d="${path(rings)}"/>\n`
+    + (keepRings.length ? `  <path data-role="keep" fill="#369d81" fill-rule="evenodd" d="${path(keepRings)}"/>\n` : '')
+    + '</svg>\n';
 }

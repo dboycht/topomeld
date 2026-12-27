@@ -13,7 +13,7 @@
     <a class="lab-link" href="/truss.html" target="_blank" rel="noopener" title="在新标签页打开三维桁架">三维桁架</a>
     <div class="file-actions">
       <button id="open">导入 JSON</button><input id="file" type="file" accept=".json,application/json" hidden>
-      <input id="geometry-file" type="file" accept=".json,application/json" hidden>
+      <input id="geometry-file" type="file" accept=".json,.svg,application/json,image/svg+xml" hidden>
       <button id="save">本地保存</button><button id="restore">读取存档</button>
       <select id="workspace" aria-label="工作区存档">
         <option value="">工作区 ▾</option><option value="save">本地保存工作区</option>
@@ -21,7 +21,7 @@
         <option value="import">导入工作区 JSON</option>
       </select>
       <input id="workspace-file" type="file" accept=".json,application/json" hidden>
-      <select id="export" aria-label="导出"><option value="">导出 ▾</option><option value="model">模型 JSON</option><option value="run">结果、历史 JSON</option><option value="csv">历史 CSV</option><option value="image">当前视图 PNG</option><option value="shape">当前材料几何 JSON</option></select>
+      <select id="export" aria-label="导出"><option value="">导出 ▾</option><option value="model">模型 JSON</option><option value="run">结果、历史 JSON</option><option value="csv">历史 CSV</option><option value="image">当前视图 PNG</option><option value="shape">当前材料几何 JSON</option><option value="svg">当前材料 SVG</option></select>
     </div>
     <span class="local"><i></i> 本地工作区</span>
   </header>
@@ -119,7 +119,7 @@
               <option value="add">添加材料</option><option value="subtract">移除材料</option>
               <option value="keep">添加保留区</option><option value="release">取消保留</option>
             </select>
-            <button id="shape-import">导入几何 JSON</button>
+            <button id="shape-import" title="支持几何 JSON、SVG 矩形、圆、椭圆、多边形与 M/L/H/V/Z 闭合路径">导入 JSON / SVG</button>
             <button id="shape-apply" class="primary" disabled>应用几何</button>
           </div>
           <div class="shape-details">
@@ -136,7 +136,7 @@
               <button id="shape-clear">清空顶点</button>
             </div>
             <div id="shape-file-info" hidden>
-              <label class="toggle"><input id="shape-native" type="checkbox" checked> 采用源尺寸与网格</label>
+              <label class="toggle"><input id="shape-native" type="checkbox" checked> 采用源尺寸</label>
               <span id="shape-source"></span>
             </div>
             <p id="shape-status" class="hint" role="status" aria-live="polite"></p>

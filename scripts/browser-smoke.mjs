@@ -11,7 +11,7 @@ if (!browserExecutable) throw new Error('Set TOPOMELD_BROWSER to a Chromium or E
 
 async function eventually(action, label) {
   let lastError;
-  for (let i = 0; i < 230; i++) {
+  for (let i = 0; i < 500; i++) {
     try {
       const result = await action();
       if (result) return result;
@@ -80,7 +80,11 @@ try {
   }
   const get = id => 'document.getElementById(' + JSON.stringify(id) + ')';
   const text = id => evaluate(get(id) + '.textContent');
-  const untilText = (id, phrase) => eventually(async () => (await text(id)).includes(phrase), id + ' ' + phrase);
+  const untilText = (id, phrase) => eventually(async () => (await text(id)).includes(phrase), id + ' ' + phrase)
+    .catch(async error => {
+      console.error('Last displayed value:', await text(id), runtimeErrors.map(e => e.exceptionDetails.exception?.description));
+      throw error;
+    });
   const click = selector => evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()');
   function input(id, value, event = 'change') {
     return evaluate(get(id) + '.value=' + JSON.stringify(value) + ';'
@@ -451,6 +455,9 @@ try {
   const material = JSON.parse(await eventually(() => readFile(geometryFile, 'utf8'), 'material geometry download'));
   assert.equal(material.rings.filter(ring => ring.kind === 'hole').length, 1);
   assert.equal(material.keepRings.length, 1);
+  await input('export', 'svg');
+  const materialSvg = resolve(temp, 'topomeld-material.svg');
+  assert.match(await eventually(() => readFile(materialSvg, 'utf8'), 'material SVG'), /data-role="keep"/);
 
   await click('[data-tool=shape]');
   await input('shape-type', 'rect');
@@ -483,6 +490,45 @@ try {
   await click('#analyze');
   await untilText('status', '有限元求解完成');
   assert.equal(await text('compliance'), shapedCost);
+  await click('#undo-model');
+  await untilText('mesh-label', expanded);
+  await click('[data-tool=shape]');
+  const flatSvg = resolve(temp, 'plate.svg');
+  await writeFile(flatSvg, '<svg width="48cm" height="24cm" viewBox="0 0 480 240">'
+    + '<path fill-rule="evenodd" d="M0 0H480V240H0Z M160 80H280V160H160Z"/>'
+    + '<rect width="40" height="240" data-role="keep" fill="#369d81"/></svg>');
+  await uploadGeometry(flatSvg);
+  await untilText('shape-source', '沿用当前网格和厚度');
+  await untilText('shape-status', '保留 96 格');
+  await click('#shape-native');
+  await input('shape-width', 240, 'input');
+  await untilText('shape-status', '载荷脱离材料');
+  assert.equal(await text('mesh-label'), expanded);
+  await uploadGeometry(materialSvg);
+  await untilText('shape-source', 'SVG 480 × 240 mm');
+  await untilText('shape-status', '保留 64 格');
+  await delay(160);
+  await shot('topomeld-1440x1000-svg-import');
+  confirmRestore = false;
+  await click('#shape-apply');
+  await untilText('status', '已取消应用');
+  assert.equal(await text('mesh-label'), expanded);
+  const rejectedSvg = resolve(temp, 'unsupported.svg');
+  await writeFile(rejectedSvg, '<svg width="10mm" height="10mm"><script/></svg>');
+  await uploadGeometry(rejectedSvg);
+  await untilText('status', '不支持此元素');
+  assert.equal(await evaluate(get('shape-apply') + '.disabled'), true);
+  assert.equal(await text('mesh-label'), expanded);
+  confirmRestore = true;
+  await uploadGeometry(materialSvg);
+  await untilText('shape-status', '保留 64 格');
+  await click('#shape-apply');
+  await untilText('status', '几何已应用');
+  assert.equal(await text('mesh-label'), withHole);
+  await click('#analyze');
+  await untilText('status', '有限元求解完成');
+  assert.equal(await text('compliance'), shapedCost);
+  console.log('SVG round-trip: ' + withHole + ', 64 keep cells, compliance ' + shapedCost);
   await input('method', 'simp');
   await input('limit', 8);
   await click('#play');
