@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121719">
+  <title>TopoMeld · 三维桁架实验室</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/truss.css">
+</head>
+<body>
+  <header class="top">
+    <div class="branding"><div class="mark" aria-hidden="true">◩</div><div><strong>TopoMeld</strong><small>STRUCTURAL DESIGN LAB</small></div></div>
+    <a class="lab-link" href="/" target="_blank" rel="noopener" title="在新标签页打开二维工作台">二维工作台</a>
+    <div class="file-actions">
+      <button id="truss-open">导入 JSON</button>
+      <input id="truss-file" type="file" accept=".json,application/json" hidden>
+      <button id="truss-save">本地保存</button>
+      <button id="truss-restore">读取存档</button>
+      <button id="truss-export">导出 JSON</button>
+    </div>
+    <span class="local"><i></i> 本地工作区</span>
+  </header>
+  <main class="layout truss-layout">
+    <aside class="panel truss-node-panel" aria-label="节点编辑器">
+      <div class="panel-title"><span>节点</span><small id="node-count"></small></div>
+      <label class="wide">项目名<input id="truss-name" maxlength="80"></label>
+      <div class="truss-preset">
+        <label>起始模板
+          <select id="truss-preset">
+            <option value="bridge">空间桥架</option><option value="tetra">四面体</option><option value="empty">空白模型</option>
+          </select>
+        </label>
+        <button id="truss-load-preset">加载</button>
+      </div>
+      <div class="section">
+        <div class="truss-select-line">
+          <label>选择节点<select id="node-select"></select></label>
+          <button id="node-new">新建</button>
+        </div>
+        <h2>节点坐标 (mm)</h2>
+        <div class="truss-triple">
+          <label>X<input type="number" id="node-x" step="any"></label>
+          <label>Y<input type="number" id="node-y" step="any"></label>
+          <label>Z<input type="number" id="node-z" step="any"></label>
+        </div>
+        <h2>约束平移方向</h2>
+        <div class="truss-lock">
+          <label class="toggle"><input type="checkbox" id="fixed-x"> X</label>
+          <label class="toggle"><input type="checkbox" id="fixed-y"> Y</label>
+          <label class="toggle"><input type="checkbox" id="fixed-z"> Z</label>
+        </div>
+        <h2>节点载荷 (N)</h2>
+        <div class="truss-triple">
+          <label>Fx<input type="number" id="load-x" step="any"></label>
+          <label>Fy<input type="number" id="load-y" step="any"></label>
+          <label>Fz<input type="number" id="load-z" step="any"></label>
+        </div>
+        <div class="truss-form-actions"><button id="node-apply" class="primary">添加节点</button><button id="node-delete">删除</button></div>
+      </div>
+      <div class="section truss-values">
+        <h2 id="node-result-title">节点结果</h2>
+        <dl><dt>位移 (mm)</dt><dd id="node-displacement">—</dd><dt>反力 (N)</dt><dd id="node-reaction">—</dd></dl>
+      </div>
+      <details class="section truss-coordinates">
+        <summary>坐标表 (mm)</summary>
+        <div>
+          <table><thead><tr><th>节点</th><th>X</th><th>Y</th><th>Z</th></tr></thead><tbody id="coordinate-rows"></tbody></table>
+        </div>
+      </details>
+    </aside>
+    <section class="studio truss-studio" aria-label="三维视图和求解">
+      <div class="stage-heading">
+        <div><div class="eyebrow">SPATIAL TRUSS / 3D</div><h1 id="truss-title"></h1></div>
+        <button id="truss-solve" class="primary">求解桁架</button>
+      </div>
+      <div class="stage">
+        <div class="stage-bar truss-stage">
+          <select id="truss-color" aria-label="杆件着色">
+            <option value="force">轴力着色 (N)</option><option value="stress">应力着色 (MPa)</option>
+            <option value="plain">杆件几何</option>
+          </select>
+          <label class="toggle"><input type="checkbox" id="show-deformed"> 形变</label>
+          <label class="toggle"><input type="checkbox" id="show-motion" checked> 动画</label>
+          <label class="toggle"><input type="checkbox" id="show-labels"> 编号</label>
+          <label class="toggle"><input type="checkbox" id="show-reactions"> 反力</label>
+        </div>
+        <div class="truss-canvas-wrap">
+          <canvas id="truss-canvas" tabindex="0" aria-label="三维桁架。拖动或方向键旋转，滚轮或加减键缩放，点击选择节点或杆件。"></canvas>
+          <div class="camera-actions">
+            <button id="zoom-out" aria-label="缩小">−</button><button id="zoom-in" aria-label="放大">+</button>
+            <button id="camera-reset">复位</button>
+          </div>
+        </div>
+        <div class="stage-footer truss-legend">
+          <div id="truss-scale"><span id="compression">—</span><i></i><span id="tension">—</span></div>
+          <span id="truss-motion-label">拖动旋转 · 滚轮缩放 · 点击选择</span>
+        </div>
+      </div>
+      <div class="timeline truss-summary">
+        <div class="timeline-head"><h2>求解结果</h2><span id="truss-status" role="status" aria-live="polite"></span></div>
+        <div class="truss-summary-metrics">
+          <div><small>最大位移 (mm)</small><strong id="truss-max-displacement">—</strong></div>
+          <div><small>最大拉力 (N)</small><strong id="truss-max-tension">—</strong></div>
+          <div><small>最大压力幅值 (N)</small><strong id="truss-max-compression">—</strong></div>
+          <div><small>材料体积 (mm³)</small><strong id="truss-volume">—</strong></div>
+        </div>
+        <div class="truss-summary-actions">
+          <button id="volume-reference">设为体积参照</button>
+          <span id="truss-compare" class="hint"></span>
+          <span id="truss-residual" class="hint"></span>
+        </div>
+      </div>
+    </section>
+    <aside class="panel truss-bar-panel" aria-label="杆件编辑器">
+      <div class="panel-title"><span>杆件</span><small id="member-count"></small></div>
+      <div class="truss-select-line">
+        <label>选择杆件<select id="member-select"></select></label>
+        <button id="member-new">新建</button>
+      </div>
+      <div class="section">
+        <h2>端点</h2>
+        <div class="paired">
+          <label>节点 A<select id="member-a"></select></label>
+          <label>节点 B<select id="member-b"></select></label>
+        </div>
+        <h2>截面与材料</h2>
+        <div class="paired">
+          <label>面积 (mm²)<input type="number" id="member-area" step="any" min=".001"></label>
+          <label>弹性模量 (MPa)<input type="number" id="member-young" step="any" min=".001"></label>
+        </div>
+        <div class="truss-form-actions"><button id="member-apply" class="primary">添加杆件</button><button id="member-delete">删除</button></div>
+      </div>
+      <div class="section truss-values">
+        <h2 id="member-result-title">杆件结果</h2>
+        <dl><dt>长度 (mm)</dt><dd id="member-length">—</dd>
+          <dt>轴力 (N)</dt><dd id="member-force">—</dd>
+          <dt>轴应力 (MPa)</dt><dd id="member-stress">—</dd>
+          <dt>伸长 (mm)</dt><dd id="member-extension">—</dd></dl>
+      </div>
+      <div class="section truss-keys">
+        <p><i class="swatch compression"></i> 压缩 <i class="swatch tension"></i> 拉伸</p>
+        <p><i class="swatch support"></i> 支撑 <i class="swatch load"></i> 载荷 <i class="swatch reaction"></i> 反力</p>
+      </div>
+    </aside>
+  </main>
+  <footer class="bottom"><span>三维铰接杆 · 线弹性小变形 · 轴向受力</span><span>弯曲、屈曲和实体应力超出模型范围</span><span>教育与概念设计</span></footer>
+  <script type="module" src="/src/truss-app.js"></script>
+</body>
+</html>

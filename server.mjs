@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const port = Number(process.env.PORT || 4188);
 const root = fileURLToPath(new URL('.', import.meta.url));
-const fixed = new Set(['/index.html', '/style.css', '/package.json']);
+const fixed = new Set(['/index.html', '/style.css', '/package.json', '/truss.html', '/truss.css']);
 const types = { html: 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json' };
 
 createServer(async (request, response) => {
