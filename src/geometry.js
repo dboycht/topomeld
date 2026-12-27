@@ -67,10 +67,16 @@ export function thresholdGeometry(model, densities, threshold, attachmentPads = 
   }
   const solid = mask.filter(Boolean).length;
   const active = model.mask.filter(Boolean).length;
-  const dx = model.width / model.nx;
-  const dy = model.height / model.ny;
-  const polygons = contours(mask, model.nx, model.ny);
-  const rings = polygons.map(ring => {
+  const { nx, ny, width, height } = model;
+  const dx = width / nx;
+  const dy = height / ny;
+  const rings = physicalRings(mask, nx, ny, dx, dy);
+  return { model: { ...model, mask }, threshold, attachmentPads, rings,
+    area: solid * dx * dy, fraction: active ? solid / active : 0 };
+}
+
+function physicalRings(mask, nx, ny, dx, dy) {
+  return contours(mask, nx, ny).map(ring => {
     const signedArea = ring.reduce((sum, [x, y], i) => {
       const [nextX, nextY] = ring[(i + 1) % ring.length];
       return sum + x * nextY - nextX * y;
@@ -78,16 +84,15 @@ export function thresholdGeometry(model, densities, threshold, attachmentPads = 
     return { kind: signedArea > 0 ? 'outer' : 'hole',
       points: ring.map(([x, y]) => [x * dx, y * dy]) };
   });
-  return { model: { ...model, mask }, threshold, attachmentPads, rings,
-    area: solid * dx * dy, fraction: active ? solid / active : 0 };
 }
 
 export function geometryDocument(geometry, iteration) {
   const { model, threshold, attachmentPads, rings, area, fraction } = geometry;
   const { width, height, thickness, nx, ny } = model;
+  const keepRings = physicalRings(model.mask.map(value => value === 2), nx, ny, width / nx, height / ny);
   return { schema: 'topomeld.geometry.v1', units: 'mm', origin: 'bottom-left',
     xAxis: 'right', yAxis: 'up', width, height, thickness, nx, ny, iteration,
-    threshold, attachmentPads, area, materialFraction: fraction, rings };
+    threshold, attachmentPads, area, materialFraction: fraction, rings, keepRings };
 }
 
 export function geometrySvg(geometry) {

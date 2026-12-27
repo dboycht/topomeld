@@ -10,14 +10,15 @@ export function withCases(model, loadCases) {
 
 export function preset(kind = 'cantilever') {
   const bridge = kind === 'bridge';
-  const blank = kind === 'blank';
+  const empty = kind === 'empty';
+  const blank = empty || kind === 'blank';
   const nx = 48;
   const ny = bridge ? 16 : 24;
   return {
     schema: 1, name: blank ? '新建模型' : bridge ? '简支桥架' : '悬臂梁',
     nx, ny, width: 480, height: ny * 10, thickness: 10,
     young: 69000, poisson: 0.33,
-    mask: Array(nx * ny).fill(1),
+    mask: Array(nx * ny).fill(empty ? 0 : 1),
     supports: blank ? [] : bridge
       ? [{ id: 0, x: true, y: true }, { id: nx, x: false, y: true }]
       : Array.from({ length: ny + 1 }, (_, y) => ({ id: node(0, y, nx), x: true, y: true })),

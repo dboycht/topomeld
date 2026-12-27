@@ -1,8 +1,11 @@
 import { casesOf, maxCases, node, preset, remesh, validateModel, withCases } from './model.js';
-import { drawMesh, drawHistory, placement } from './drawing.js';
+import { drawMesh, drawHistory, drawShapePreview, placement } from './drawing.js';
 import { geometryPanel } from './geometry-panel.js';
 import { decodeWorkspace, validateWorkspace, workspaceEngine, workspaceMaxBytes, workspaceSchema } from './workspace.js';
 import { caseField, nodeMagnitude } from './case-fields.js';
+import { geometryDocument, thresholdGeometry } from './geometry.js';
+import { geometryMaxBytes } from './model-geometry.js';
+import { shapeEditor } from './shape-editor.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');
@@ -17,6 +20,7 @@ const toolHelp = {
   keep: '拖动保留材料。该区域在优化中保持满密度。',
   support: '选择轴向约束后点击节点。',
   load: '设置载荷分量后点击节点。两个分量均为零时移除载荷。',
+  shape: '在画布拖拉矩形或椭圆，或逐点绘制多边形。应用前可调整毫米坐标。',
 };
 
 let model = preset();
@@ -39,6 +43,9 @@ let previous = null;
 let blendStarted = 0;
 let animation = 0;
 let brushPoint = null;
+let brushRecorded = false;
+const undoModels = [];
+const redoModels = [];
 
 const current = () => frames[cursor] ?? linear;
 const caseLoads = () => casesOf(model)[caseIndex]?.loads ?? [];
@@ -51,6 +58,22 @@ const format = value => {
 };
 const percent = fraction => (100 * fraction).toFixed(1) + '%';
 const geometry = geometryPanel({ format, percent, download });
+const shapes = shapeEditor({
+  getModel: () => model, format, onDraw: requestDraw,
+  onPick: () => $('geometry-file').click(),
+  onApply: preview => {
+    const { imported, detached } = preview;
+    let prompt = imported ? '以预览轮廓替换本项目的材料域？' : '应用几何并清除当前求解结果？';
+    if (detached.supports || detached.cases.length) prompt += ' 有支撑或载荷脱离材料，应用后需修正。';
+    if ((imported || current() || busy) && !window.confirm(prompt)) {
+      status('已取消应用，当前模型保持原样。');
+      return;
+    }
+    applyModel(preview.model);
+    setTool('inspect');
+    status('几何已应用。');
+  },
+});
 function params() {
   return { method: $('method').value, volume: numeric('volume-param') / 100,
     radius: numeric('radius'), penalty: numeric('penalty'), seed: numeric('seed') };
@@ -88,13 +111,29 @@ function discardResults() {
   runParams = null;
 }
 
-function applyModel(next, resetSelection = true, nextCase = caseIndex) {
+function rememberModel() {
+  undoModels.push({ model, caseIndex });
+  if (undoModels.length > 30) undoModels.shift();
+  redoModels.length = 0;
+}
+
+function moveModelHistory(from, to, message) {
+  const edit = from.pop();
+  if (!edit) return;
+  to.push({ model, caseIndex });
+  applyModel(edit.model, true, edit.caseIndex, false);
+  status(message);
+}
+
+function applyModel(next, resetSelection = true, nextCase = caseIndex, record = true) {
   const valid = validateModel(next);
+  if (record) rememberModel();
   discardResults();
   model = valid;
   caseIndex = nextCase >= -1 && nextCase < casesOf(model).length ? nextCase : 0;
   if (resetSelection) selected = null;
   syncFields();
+  shapes.refresh();
   status('模型已更新，可运行有限元。');
   refresh();
 }
@@ -226,7 +265,7 @@ function refresh() {
   $('model-meta').textContent = 'PLANE STRESS / 2D';
   $('mesh-label').textContent = model.nx + ' × ' + model.ny + ' 网格 · 材料单元 ' + model.mask.filter(Boolean).length;
   $('compliance').textContent = format(result?.compliance);
-  $('volume').textContent = percent(frame?.volume ?? 1);
+  $('volume').textContent = percent(frame?.volume ?? Number(model.mask.some(Boolean)));
   $('displacement').textContent = format(field?.maxDisplacement);
   $('stress').textContent = format(field?.maxStress);
   const context = casesOf(model).length > 1
@@ -240,10 +279,13 @@ function refresh() {
   $('seek').max = Math.max(0, frames.length - 1);
   $('seek').value = Math.max(0, cursor);
   $('back').disabled = busy || cursor <= 0;
-  $('step').disabled = busy || playing;
-  $('analyze').disabled = busy || playing;
-  $('play').disabled = busy && !playing;
-  $('restart').disabled = busy || playing;
+  const editing = tool === 'shape';
+  $('step').disabled = editing || busy || playing;
+  $('analyze').disabled = editing || busy || playing;
+  $('play').disabled = editing || (busy && !playing);
+  $('restart').disabled = editing || busy || playing;
+  $('undo-model').disabled = !undoModels.length;
+  $('redo-model').disabled = !redoModels.length;
   const playLabel = playing ? '暂停' : (frames.length ? '继续' : '开始优化');
   $('play').textContent = playLabel;
   $('play').setAttribute('aria-label', playLabel);
@@ -275,8 +317,16 @@ function render(now) {
   const blend = smooth && previous ? Math.max(0, Math.min(1, (now - blendStarted) / 210)) : 1;
   const deforming = smooth && view === 'deformed' && frame;
   const phase = deforming ? 0.55 - 0.45 * Math.cos(now / 310) : 1;
-  drawMesh(canvas, { model, frame, previous, blend, view, grid: $('grid').checked, selected, phase,
-    field: view === 'density' ? frame?.result : caseField(frame?.result, caseIndex), loads: caseLoads() });
+  if (tool === 'shape') {
+    const preview = shapes.preview();
+    const shown = preview ? { ...preview.model, mask: preview.baseMask } : model;
+    drawMesh(canvas, { model: shown, blend: 1, view: 'density', grid: $('grid').checked,
+      selected: null, phase: 1, loads: casesOf(shown)[caseIndex]?.loads ?? [] });
+    drawShapePreview(canvas, shown, preview, shapes.draft());
+  } else {
+    drawMesh(canvas, { model, frame, previous, blend, view, grid: $('grid').checked, selected, phase,
+      field: view === 'density' ? frame?.result : caseField(frame?.result, caseIndex), loads: caseLoads() });
+  }
   if (blend === 1) previous = null;
   if (deforming || blend < 1) requestDraw();
 }
@@ -383,6 +433,7 @@ function advance() {
 
 function setTool(next) {
   tool = next;
+  if (next === 'shape') pause();
   if (next === 'load' && caseIndex < 0) selectCase(0);
   document.querySelectorAll('[data-tool]').forEach(button =>
     button.setAttribute('aria-pressed', String(button.dataset.tool === tool)));
@@ -391,7 +442,9 @@ function setTool(next) {
   $('support-params').hidden = tool !== 'support';
   $('load-params').hidden = tool !== 'load';
   canvas.style.cursor = tool === 'inspect' ? 'default' : 'crosshair';
+  shapes.show(tool === 'shape');
   if (tool !== 'inspect') setView('density');
+  else refresh();
 }
 
 function selectView(next) {
@@ -453,6 +506,8 @@ function paint(a, b) {
     }
   }
   if (changed) {
+    if (!brushRecorded) rememberModel();
+    brushRecorded = true;
     discardResults();
     model = { ...model, mask };
     selected = null;
@@ -492,9 +547,17 @@ function replaceLoads(loads) {
 canvas.addEventListener('pointerdown', event => {
   if (event.button !== 0) return;
   const [x, y] = coordinates(event);
+  if (tool === 'shape') {
+    if (x < -1e-8 || y < -1e-8 || x > model.nx + 1e-8 || y > model.ny + 1e-8) return;
+    if (shapes.canvasStart([x * model.width / model.nx, y * model.height / model.ny])) {
+      canvas.setPointerCapture(event.pointerId);
+    }
+    return;
+  }
   if (['solid', 'void', 'keep'].includes(tool)) {
     if (x < 0 || y < 0 || x >= model.nx || y >= model.ny) return;
     canvas.setPointerCapture(event.pointerId);
+    brushRecorded = false;
     brushPoint = [x, y];
     paint(brushPoint, brushPoint);
     return;
@@ -506,6 +569,10 @@ canvas.addEventListener('pointerdown', event => {
 });
 canvas.addEventListener('pointermove', event => {
   const p = coordinates(event);
+  if (tool === 'shape') {
+    shapes.canvasMove([p[0] * model.width / model.nx, p[1] * model.height / model.ny]);
+    return;
+  }
   if (brushPoint) {
     paint(brushPoint, p);
     brushPoint = p;
@@ -526,7 +593,11 @@ canvas.addEventListener('pointermove', event => {
   $('probe').hidden = false;
 });
 for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  canvas.addEventListener(event, () => { brushPoint = null; });
+  canvas.addEventListener(event, () => {
+    brushPoint = null;
+    brushRecorded = false;
+    shapes.endDrag();
+  });
 }
 canvas.addEventListener('pointerleave', () => { $('probe').hidden = true; });
 
@@ -552,6 +623,11 @@ function serialize(frame) {
 function exportFile(kind) {
   const frame = current();
   if (kind === 'model') download('topomeld-model.json', 'application/json', JSON.stringify(model, null, 2));
+  if (kind === 'shape') {
+    if (!model.mask.some(Boolean)) throw new Error('模型没有可导出的材料。');
+    const outline = thresholdGeometry(model, new Float64Array(model.mask.length), 0);
+    download('topomeld-material-geometry.json', 'application/json', JSON.stringify(geometryDocument(outline), null, 2));
+  }
   if (kind === 'run') {
     if (!frame) throw new Error('请先求解，再导出结果。');
     const history = frames.map(({ index, change, volume, density, result }) => ({
@@ -629,6 +705,7 @@ function restoreWorkspace(text) {
       return;
     }
     discardResults();
+    undoModels.length = redoModels.length = 0;
     bindWorker(candidate);
     model = archive.model;
     caseIndex = archive.caseIndex;
@@ -664,6 +741,8 @@ function restoreWorkspace(text) {
 }
 
 $('load-preset').onclick = () => applyModel(preset($('preset').value), true, 0);
+$('undo-model').onclick = () => moveModelHistory(undoModels, redoModels, '已撤销模型编辑。');
+$('redo-model').onclick = () => moveModelHistory(redoModels, undoModels, '已重做模型编辑。');
 $('case-select').onchange = () => selectCase(Number($('case-select').value));
 $('case-apply').onclick = guarded(() => {
   const cases = casesOf(model).map((item, index) => index === caseIndex ? {
@@ -700,7 +779,11 @@ $('apply-model').onclick = guarded(() => {
   applyModel(nx === model.nx && ny === model.ny ? base : remesh(base, nx, ny));
 });
 $('name').onchange = () => {
-  model.name = $('name').value.trim().slice(0, 80) || '新建模型';
+  const name = $('name').value.trim().slice(0, 80) || '新建模型';
+  if (name !== model.name) {
+    rememberModel();
+    model = { ...model, name };
+  }
   $('name').value = model.name;
   refresh();
 };
@@ -767,7 +850,20 @@ $('file').onchange = guarded(async () => {
     restoreWorkspace(text);
     return;
   }
+  if (value?.schema === 'topomeld.geometry.v1') {
+    shapes.startImport(text);
+    setTool('shape');
+    return;
+  }
   applyModel(value?.model ?? value, true, 0);
+});
+$('geometry-file').onchange = guarded(async () => {
+  const [file] = $('geometry-file').files;
+  $('geometry-file').value = '';
+  if (!file) return;
+  if (file.size > geometryMaxBytes) throw new Error('几何 JSON 超过 2 MiB。');
+  shapes.startImport(await file.text());
+  setTool('shape');
 });
 $('save').onclick = guarded(() => {
   localStorage.setItem('topomeld-model-v1', JSON.stringify(model));

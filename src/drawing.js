@@ -226,3 +226,46 @@ export function drawOutline(canvas, geometry) {
   ctx.fill('evenodd');
   ctx.stroke();
 }
+
+export function drawShapePreview(canvas, model, preview, draft = []) {
+  const ctx = canvas.getContext('2d');
+  const { left, top, dx, dy, scale } = placement(canvas, model);
+  const point = ([x, y]) => [left + x * scale, top + (model.height - y) * scale];
+  if (preview) {
+    const { mask, nx, ny } = preview.model;
+    mask.forEach((value, i) => {
+      if (value === preview.baseMask[i]) return;
+      ctx.fillStyle = value === 0 ? '#101718d9' : value === 2 ? '#73e1bda6' : '#ffb266bf';
+      ctx.fillRect(left + dx * (i % nx), top + dy * (ny - 1 - Math.floor(i / nx)), dx + 0.1, dy + 0.1);
+      if (value === 0) {
+        ctx.strokeStyle = '#ff9d6f80';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(left + dx * (i % nx), top + dy * (ny - 1 - Math.floor(i / nx)), dx, dy);
+      }
+    });
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, dx * model.nx, dy * model.ny);
+  ctx.clip();
+  ctx.strokeStyle = '#fff0b8';
+  ctx.fillStyle = '#fff0b8';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([5, 3]);
+  for (const ring of preview?.rings ?? [draft]) {
+    if (!ring?.length) continue;
+    ctx.beginPath();
+    ctx.moveTo(...point(ring[0]));
+    for (const vertex of ring.slice(1)) ctx.lineTo(...point(vertex));
+    if (preview) ctx.closePath();
+    ctx.stroke();
+  }
+  if (!preview) {
+    for (const vertex of draft) {
+      ctx.beginPath();
+      ctx.arc(...point(vertex), 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}

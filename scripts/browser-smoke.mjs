@@ -90,8 +90,8 @@ try {
     await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
   }
-  async function cell(x, y) {
-    const p = await evaluate(`(() => { const r = document.querySelector('#view').getBoundingClientRect();
+  function pointAt(x, y) {
+    return evaluate(`(() => { const r = document.querySelector('#view').getBoundingClientRect();
       const m = Math.max(22, Math.min(63, r.width * 0.095, r.height * 0.15));
       const w = Number(document.querySelector('#width').value);
       const h = Number(document.querySelector('#height').value);
@@ -100,7 +100,16 @@ try {
       const s = Math.min((r.width - 2 * m) / w, (r.height - 2 * m) / h);
       return [r.left + (r.width - w * s) / 2 + w * s * ${x} / nx,
        r.top + (r.height - h * s) / 2 + h * s * (ny - ${y}) / ny]; })()`);
-    await pointer(...p);
+  }
+  async function cell(x, y) {
+    await pointer(...await pointAt(x, y));
+  }
+  async function dragBetween(x1, y1, x2, y2) {
+    const [x, y] = await pointAt(x1, y1);
+    const [endX, endY] = await pointAt(x2, y2);
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: endX, y: endY, buttons: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: endX, y: endY, button: 'left', clickCount: 1 });
   }
   async function shot(name) {
     const { data } = await call('Page.captureScreenshot', { format: 'png' });
@@ -391,12 +400,111 @@ try {
   assert.equal(await text('frame-label'), '3 / 3');
   await untilText('case-metrics', '横向工况');
 
+  await input('preset', 'empty');
+  await click('#load-preset');
+  await untilText('mesh-label', '材料单元 0');
+  await click('[data-tool=shape]');
+  await dragBetween(4, 4, 44, 20);
+  await untilText('shape-status', '640 格变化');
+  await untilText('mesh-label', '材料单元 0');
+  await click('#shape-apply');
+  await untilText('mesh-label', '材料单元 640');
+  await click('[data-tool=shape]');
+  await input('shape-type', 'ellipse');
+  await input('shape-op', 'subtract', 'input');
+  for (const [id, value] of [['shape-x', 140], ['shape-y', 80], ['shape-width', 100], ['shape-height', 80]]) {
+    await input(id, value, 'input');
+  }
+  await untilText('shape-status', '面积偏差');
+  await shot('topomeld-1440x1000-shape-preview');
+  await click('#shape-apply');
+  const withHole = await text('mesh-label');
+  assert.notEqual(withHole, '48 × 24 网格 · 材料单元 640');
+  await click('#undo-model');
+  await untilText('mesh-label', '材料单元 640');
+  await click('#redo-model');
+  assert.equal(await text('mesh-label'), withHole);
+
+  await click('[data-tool=shape]');
+  await input('shape-type', 'polygon');
+  await input('shape-op', 'keep', 'input');
+  await input('shape-points', '40,40\n80,200\n40,200\n80,40', 'input');
+  await untilText('shape-status', '交叉');
+  await click('#shape-clear');
+  for (const [x, y] of [[4, 4], [8, 4], [8, 20], [4, 20]]) await cell(x, y);
+  await untilText('shape-status', '64 格变化');
+  await click('#shape-apply');
+  await click('[data-tool=support]');
+  await input('axes', 'xy');
+  await cell(4, 4);
+  await cell(4, 20);
+  await click('[data-tool=load]');
+  await input('fx', 0);
+  await input('fy', -1000);
+  await cell(44, 12);
+  await click('#analyze');
+  await untilText('status', '有限元求解完成');
+  const shapedCost = await text('compliance');
+  await shot('topomeld-1440x1000-shape-fea');
+  await input('export', 'shape');
+  const geometryFile = resolve(temp, 'topomeld-material-geometry.json');
+  const material = JSON.parse(await eventually(() => readFile(geometryFile, 'utf8'), 'material geometry download'));
+  assert.equal(material.rings.filter(ring => ring.kind === 'hole').length, 1);
+  assert.equal(material.keepRings.length, 1);
+
+  await click('[data-tool=shape]');
+  await input('shape-type', 'rect');
+  await input('shape-op', 'add', 'input');
+  for (const [id, value] of [['shape-x', 420], ['shape-y', 90], ['shape-width', 50], ['shape-height', 60]]) {
+    await input(id, value, 'input');
+  }
+  await click('#shape-apply');
+  const expanded = await text('mesh-label');
+  assert.notEqual(expanded, withHole);
+  const { nodeId: geometryInput } = await call('DOM.querySelector', {
+    nodeId: reloadedRoot.nodeId, selector: '#geometry-file',
+  });
+  const uploadGeometry = file => call('DOM.setFileInputFiles', { nodeId: geometryInput, files: [file] });
+  await uploadGeometry(geometryFile);
+  await untilText('shape-source', '480 × 240 mm');
+  await click('#shape-native');
+  await input('shape-width', 240, 'input');
+  await untilText('shape-status', '载荷脱离材料');
+  await click('#shape-native');
+  assert.equal(await text('mesh-label'), expanded);
+  confirmRestore = false;
+  await click('#shape-apply');
+  await untilText('status', '已取消应用');
+  assert.equal(await text('mesh-label'), expanded);
+  confirmRestore = true;
+  await click('#shape-apply');
+  await untilText('status', '几何已应用');
+  assert.equal(await text('mesh-label'), withHole);
+  await click('#analyze');
+  await untilText('status', '有限元求解完成');
+  assert.equal(await text('compliance'), shapedCost);
+  await input('method', 'simp');
+  await input('limit', 8);
+  await click('#play');
+  await untilText('status', '已达到迭代上限');
+  assert.equal(await text('frame-label'), '8 / 8');
+  assert.equal(await text('volume'), '42.0%');
+  await delay(240);
+  await shot('topomeld-1440x1000-shape-optimization');
+
+  await input('preset', 'bridge');
+  await click('#load-preset');
+  await uploadGeometry(geometryFile);
+  await untilText('shape-status', '支撑脱离材料');
+  await untilText('shape-status', '载荷脱离材料');
+  await untilText('title', '简支桥架');
+
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await delay(220);
   assert.equal(await evaluate('document.documentElement.scrollWidth'), 390);
   await shot('topomeld-390x844-mobile');
   assert.deepEqual(runtimeErrors, []);
-  console.log('Browser smoke passed: model editing, legacy and multicase FEA, envelopes, optimization, geometry, archives, exports, mobile.');
+  console.log('Browser smoke passed: geometric editing and reimport, legacy and multicase FEA, envelopes, optimization, archives, exports, mobile.');
 } finally {
   socket?.close();
   child.kill();

@@ -12,6 +12,7 @@
     <div class="branding"><div class="mark" aria-hidden="true">◩</div><div><strong>TopoMeld</strong><small>STRUCTURAL DESIGN LAB</small></div></div>
     <div class="file-actions">
       <button id="open">导入 JSON</button><input id="file" type="file" accept=".json,application/json" hidden>
+      <input id="geometry-file" type="file" accept=".json,application/json" hidden>
       <button id="save">本地保存</button><button id="restore">读取存档</button>
       <select id="workspace" aria-label="工作区存档">
         <option value="">工作区 ▾</option><option value="save">本地保存工作区</option>
@@ -19,7 +20,7 @@
         <option value="import">导入工作区 JSON</option>
       </select>
       <input id="workspace-file" type="file" accept=".json,application/json" hidden>
-      <select id="export" aria-label="导出"><option value="">导出 ▾</option><option value="model">模型 JSON</option><option value="run">结果、历史 JSON</option><option value="csv">历史 CSV</option><option value="image">当前视图 PNG</option></select>
+      <select id="export" aria-label="导出"><option value="">导出 ▾</option><option value="model">模型 JSON</option><option value="run">结果、历史 JSON</option><option value="csv">历史 CSV</option><option value="image">当前视图 PNG</option><option value="shape">当前材料几何 JSON</option></select>
     </div>
     <span class="local"><i></i> 本地工作区</span>
   </header>
@@ -28,7 +29,7 @@
       <div class="panel-title"><span>模型</span><small>MODEL</small></div>
       <label class="wide">项目名<input id="name" maxlength="80"></label>
       <label class="wide">起始模板<select id="preset">
-        <option value="cantilever">悬臂梁</option><option value="bridge">简支桥架</option><option value="blank">新建矩形域</option>
+        <option value="cantilever">悬臂梁</option><option value="bridge">简支桥架</option><option value="blank">新建矩形域</option><option value="empty">新建空白域</option>
       </select></label>
       <button id="load-preset" class="wide secondary">加载模板</button>
       <div class="section">
@@ -58,6 +59,9 @@
           <button data-tool="keep" aria-pressed="false">保留</button>
           <button data-tool="support" aria-pressed="false">放支撑</button>
           <button data-tool="load" aria-pressed="false">放载荷</button>
+          <button data-tool="shape" aria-pressed="false">几何</button>
+          <button id="undo-model" disabled>撤销编辑</button>
+          <button id="redo-model" disabled>重做编辑</button>
         </div>
         <div id="brush-params" class="paired" hidden><label>笔刷半径 (格)<input id="brush" type="number" min="0" max="8" value="0"></label></div>
         <div id="support-params" hidden>
@@ -102,6 +106,40 @@
           </div>
           <label class="toggle"><input id="grid" type="checkbox" checked> 网格</label>
           <label class="toggle"><input id="deform-motion" type="checkbox" checked> 动画</label>
+        </div>
+        <div id="shape-editor" hidden>
+          <div class="shape-toolbar">
+            <label for="shape-type">几何编辑</label>
+            <select id="shape-type" aria-label="形状">
+              <option value="rect">矩形</option><option value="ellipse">圆 / 椭圆</option>
+              <option value="polygon">闭合多边形</option><option value="import" disabled>导入轮廓</option>
+            </select>
+            <select id="shape-op" aria-label="材料操作">
+              <option value="add">添加材料</option><option value="subtract">移除材料</option>
+              <option value="keep">添加保留区</option><option value="release">取消保留</option>
+            </select>
+            <button id="shape-import">导入几何 JSON</button>
+            <button id="shape-apply" class="primary" disabled>应用几何</button>
+          </div>
+          <div class="shape-details">
+            <div id="shape-box" class="shape-dimensions">
+              <label>X (mm)<input id="shape-x" type="number" step="any" value="0"></label>
+              <label>Y (mm)<input id="shape-y" type="number" step="any" value="0"></label>
+              <label>宽 (mm)<input id="shape-width" type="number" step="any" value="120"></label>
+              <label>高 (mm)<input id="shape-height" type="number" step="any" value="80"></label>
+            </div>
+            <div id="shape-polygon" hidden>
+              <label>顶点 (mm)，每行 X, Y
+                <textarea id="shape-points" rows="3" spellcheck="false" placeholder="0, 0&#10;120, 0&#10;60, 80"></textarea>
+              </label>
+              <button id="shape-clear">清空顶点</button>
+            </div>
+            <div id="shape-file-info" hidden>
+              <label class="toggle"><input id="shape-native" type="checkbox" checked> 采用源尺寸与网格</label>
+              <span id="shape-source"></span>
+            </div>
+            <p id="shape-status" class="hint" role="status" aria-live="polite"></p>
+          </div>
         </div>
         <div id="canvas-wrap">
           <canvas id="view" aria-label="有限元网格，可使用左侧画布工具绘制材料和设置节点"></canvas>

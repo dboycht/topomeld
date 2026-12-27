@@ -135,3 +135,18 @@ button[aria-pressed=true] { color: var(--orange); background: #3a2c21; border-co
 .case-table-wrap :is(th, td):first-child { text-align: left; }
 .case-table-wrap td { font-family: var(--mono); color: var(--mint); }
 .case-table-wrap button { max-width: 70px; overflow: hidden; text-overflow: ellipsis; min-height: 23px; font-size: 10px; padding: 1px 4px; }
+#shape-editor { border-bottom: 1px solid var(--line); }
+.shape-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px 3px; }
+.shape-toolbar #shape-apply { margin-left: auto; }
+.shape-details { padding: 3px 10px 8px; }
+.shape-dimensions { display: grid; grid-template-columns: repeat(4, minmax(66px, 115px)); gap: 6px; }
+.shape-dimensions input { min-height: 30px; width: 100%; }
+#shape-polygon { display: flex; gap: 8px; align-items: flex-end; }
+#shape-polygon label { flex: 1; max-width: 420px; }
+#shape-points { resize: vertical; width: 100%; min-height: 42px; padding: 5px; background: var(--surface); color: inherit; border: 1px solid var(--line); border-radius: 5px; font: 11px var(--mono); }
+#shape-file-info { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding-top: 5px; color: var(--muted); font-size: 11px; }
+#shape-status.error { color: #ffa18c; }
+@media (max-width: 520px) {
+  .shape-dimensions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shape-toolbar #shape-apply { margin-left: 0; }
+}
