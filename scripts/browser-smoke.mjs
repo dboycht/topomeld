@@ -39,7 +39,7 @@ const exited = new Promise(resolveExit => {
 });
 let socket;
 
-try {
+smoke: try {
   const port = await eventually(async () => (await readFile(resolve(temp, 'DevToolsActivePort'), 'utf8')).split('\n')[0],
     'Chromium DevTools');
   const address = 'http://127.0.0.1:' + port;
@@ -125,6 +125,32 @@ try {
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Page.navigate', { url: base });
   await untilText('status', '编辑模型');
+  if (process.argv.includes('--guide')) {
+    for (const truss of [false, true]) {
+      if (truss) {
+        await call('Page.navigate', { url: new URL('/truss.html', base).href });
+        await untilText('truss-status', '求解完成');
+      }
+      const state = () => evaluate("Array.from(document.querySelectorAll('main input, main select'), el => [el.value, el.checked])");
+      const before = await state();
+      const statusId = truss ? 'truss-status' : 'status';
+      const message = await text(statusId);
+      for (const width of [1440, 390]) {
+        await call('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width === 390 });
+        await click('.guide-open');
+        assert.equal(await evaluate("document.querySelectorAll('#quick-guide:popover-open li').length"), 5);
+        assert.equal(await evaluate("document.querySelector('#quick-guide').scrollWidth <= document.querySelector('#quick-guide').clientWidth"), true);
+        await shot('topomeld-' + width + 'x844-guide-' + (truss ? 'truss' : 'plate'));
+        await click('#quick-guide button');
+        assert.equal(await evaluate("document.querySelector('#quick-guide').matches(':popover-open')"), false);
+      }
+      assert.deepEqual(await state(), before);
+      assert.equal(await text(statusId), message);
+    }
+    assert.deepEqual(runtimeErrors, []);
+    console.log('Guide smoke passed on both entry points at 1440 and 390 px.');
+    break smoke;
+  }
 
   await click('#analyze');
   await untilText('status', '有限元求解完成');

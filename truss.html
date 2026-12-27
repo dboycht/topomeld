@@ -13,6 +13,7 @@
     <div class="branding"><div class="mark" aria-hidden="true">◩</div><div><strong>TopoMeld</strong><small>STRUCTURAL DESIGN LAB</small></div></div>
     <a class="lab-link" href="/" target="_blank" rel="noopener" title="在新标签页打开二维工作台">二维工作台</a>
     <div class="file-actions">
+      <button popovertarget="quick-guide" class="guide-open">快速上手</button>
       <button id="truss-open">导入 JSON</button>
       <input id="truss-file" type="file" accept=".json,application/json" hidden>
       <button id="truss-save">本地保存</button>
@@ -21,6 +22,19 @@
     </div>
     <span class="local"><i></i> 本地工作区</span>
   </header>
+  <section id="quick-guide" popover aria-labelledby="guide-title">
+    <button popovertarget="quick-guide" popovertargetaction="hide">关闭</button>
+    <h2 id="guide-title">三维桁架 · 快速上手</h2>
+    <p>理想铰接轴力杆 · 线弹性小变形 · 不计弯曲和屈曲</p>
+    <ol>
+      <li>可从「空间桥架」开始，或新建节点，按毫米输入 X、Y、Z，再用杆件连接。</li>
+      <li>给杆件设置弹性模量和截面积，给节点设置约束及载荷，分别保存编辑。</li>
+      <li>点「求解桁架」，拖动旋转查看拉压和形变，选中节点查看位移与反力。</li>
+      <li>设截面上下界、锁定杆件和体积预算。点「开始优化」，可暂停、单步或回退。</li>
+      <li>顶栏「导出 JSON」保存模型。优化区可导出结果 JSON 和历史 CSV。</li>
+    </ol>
+    <p class="guide-help">欠约束时，检查节点连接、支撑方向及空间斜撑，排除可自由移动的机构。预算不可行时，核对锁定杆体积和其余杆件的最小截面，或增加预算。</p>
+  </section>
   <main class="layout truss-layout">
     <aside class="panel truss-node-panel" aria-label="节点编辑器">
       <div class="panel-title"><span>节点</span><small id="node-count"></small></div>

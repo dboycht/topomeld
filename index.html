@@ -12,6 +12,7 @@
     <div class="branding"><div class="mark" aria-hidden="true">◩</div><div><strong>TopoMeld</strong><small>STRUCTURAL DESIGN LAB</small></div></div>
     <a class="lab-link" href="/truss.html" target="_blank" rel="noopener" title="在新标签页打开三维桁架">三维桁架</a>
     <div class="file-actions">
+      <button popovertarget="quick-guide" class="guide-open">快速上手</button>
       <button id="open">导入 JSON</button><input id="file" type="file" accept=".json,application/json" hidden>
       <input id="geometry-file" type="file" accept=".json,.svg,application/json,image/svg+xml" hidden>
       <button id="save">本地保存</button><button id="restore">读取存档</button>
@@ -25,6 +26,19 @@
     </div>
     <span class="local"><i></i> 本地工作区</span>
   </header>
+  <section id="quick-guide" popover aria-labelledby="guide-title">
+    <button popovertarget="quick-guide" popovertargetaction="hide">关闭</button>
+    <h2 id="guide-title">二维工作台 · 快速上手</h2>
+    <p>二维平面应力 · 线弹性小变形 · 教学与概念设计</p>
+    <ol>
+      <li>先用「悬臂梁」熟悉流程，或从空白域用「几何」画出材料。</li>
+      <li>设置网格、厚度和材料，点「应用参数」。用「放支撑」「放载荷」指定节点。</li>
+      <li>点「运行有限元」，切换应力、位移和形变。多工况可逐一查看。</li>
+      <li>设目标体积分数，点「开始优化」。暂停后可单步、回退，再继续。</li>
+      <li>用「导出」保存几何或结果。要保留完整历史，选「工作区 → 导出工作区 JSON」。</li>
+    </ol>
+    <p class="guide-help">求解失败时，检查材料是否连通、载荷和支撑是否落在材料上，以及支撑能否限制平移和转动。体积不足时，提高目标比例或缩小保留区。</p>
+  </section>
   <main class="layout">
     <aside class="panel model-panel">
       <div class="panel-title"><span>模型</span><small>MODEL</small></div>
