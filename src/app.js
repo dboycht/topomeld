@@ -1,5 +1,6 @@
 import { node, preset, remesh, validateModel } from './model.js';
 import { drawMesh, drawHistory, placement } from './drawing.js';
+import { geometryPanel } from './geometry-panel.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');
@@ -43,6 +44,7 @@ const format = value => {
   return Number(value.toPrecision(4)).toString();
 };
 const percent = fraction => (100 * fraction).toFixed(1) + '%';
+const geometry = geometryPanel({ format, percent, download });
 function params() {
   return { method: $('method').value, volume: numeric('volume-param') / 100,
     radius: numeric('radius'), penalty: numeric('penalty'), seed: numeric('seed') };
@@ -147,6 +149,12 @@ function comparison(frame) {
 function refresh() {
   const frame = current();
   const result = frame?.result;
+  if (view === 'geometry' && !frame?.density) selectView('density');
+  const showGeometry = view === 'geometry';
+  $('canvas-wrap').hidden = showGeometry;
+  $('stage-footer').hidden = showGeometry;
+  $('grid').parentElement.hidden = $('deform-motion').parentElement.hidden = showGeometry;
+  geometry.sync(showGeometry, model, frame);
   $('title').textContent = model.name;
   $('model-meta').textContent = 'PLANE STRESS / 2D';
   $('mesh-label').textContent = model.nx + ' × ' + model.ny + ' 网格 · 材料单元 ' + model.mask.filter(Boolean).length;
@@ -192,6 +200,7 @@ function requestDraw() {
 
 function render(now) {
   animation = 0;
+  if (view === 'geometry') return;
   const frame = current();
   const smooth = !reducedMotion.matches && $('deform-motion').checked;
   const blend = smooth && previous ? Math.max(0, Math.min(1, (now - blendStarted) / 210)) : 1;
@@ -310,10 +319,15 @@ function setTool(next) {
   if (tool !== 'inspect') setView('density');
 }
 
-function setView(next) {
+function selectView(next) {
   view = next;
   document.querySelectorAll('[data-view]').forEach(button =>
     button.setAttribute('aria-pressed', String(button.dataset.view === view)));
+}
+
+function setView(next) {
+  if (next === 'geometry') pause();
+  selectView(next);
   if (next !== 'density' && tool !== 'inspect') setTool('inspect');
   refresh();
 }
@@ -572,6 +586,18 @@ new ResizeObserver(() => {
 fetch('/package.json').then(response => response.json()).then(meta => {
   $('version').textContent = 'TopoMeld ' + meta.version;
 }).catch(() => {});
+let landingStatus = '编辑模型，或直接运行有限元与优化。';
+const modelPrefix = '#model=';
+if (location.hash.startsWith(modelPrefix)) {
+  try {
+    if (location.hash.length > 100000) throw new Error('模型链接过长。');
+    model = validateModel(JSON.parse(decodeURIComponent(location.hash.slice(modelPrefix.length))));
+    landingStatus = '已打开阈值实体。可继续编辑或运行有限元。';
+  } catch {
+    landingStatus = '无法从链接读取模型，已载入悬臂梁。';
+  }
+  history.replaceState(null, '', location.pathname + location.search);
+}
 syncFields();
-status('编辑模型，或直接运行有限元与优化。');
+status(landingStatus);
 refresh();

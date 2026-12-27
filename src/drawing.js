@@ -192,3 +192,34 @@ export function drawHistory(canvas, frames, cursor) {
   ctx.arc(x(cursor), y(values[cursor]), 3.5, 0, Math.PI * 2);
   ctx.fill();
 }
+
+export function drawOutline(canvas, geometry) {
+  const { ctx, width, height } = prepare(canvas);
+  const { model, rings } = geometry;
+  const { left, top, scale } = placement(canvas, model);
+  ctx.fillStyle = '#101718';
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#283636';
+  for (let x = 12; x < width; x += 21) {
+    for (let y = 12; y < height; y += 21) ctx.fillRect(x, y, 1, 1);
+  }
+  ctx.strokeStyle = '#52635e';
+  ctx.setLineDash([4, 4]);
+  ctx.strokeRect(left, top, model.width * scale, model.height * scale);
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  for (const { points } of rings) {
+    points.forEach(([x, y], i) => {
+      const px = left + x * scale;
+      const py = top + (model.height - y) * scale;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+  }
+  ctx.fillStyle = '#316b5e';
+  ctx.strokeStyle = '#9deed7';
+  ctx.lineWidth = 1.5;
+  ctx.fill('evenodd');
+  ctx.stroke();
+}

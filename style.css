@@ -105,3 +105,17 @@ button[aria-pressed=true] { color: var(--orange); background: #3a2c21; border-co
   .tabs button { padding-inline: 5px; }
   #canvas-wrap { height: 285px; }
 }
+.geometry-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); }
+.geometry-pair figure { margin: 0; min-width: 0; background: #101718; }
+.geometry-pair figcaption { padding: 8px 10px 0; color: var(--mint); font-size: 11px; }
+.geometry-pair canvas { display: block; width: 100%; height: clamp(154px, 31vh, 350px); }
+.geometry-controls { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; padding: 9px 10px; border-top: 1px solid var(--line); }
+.geometry-controls label { display: block; white-space: nowrap; }
+.geometry-controls output { color: var(--orange); font: 12px var(--mono); }
+#geometry-threshold { flex: 1; min-width: 70px; }
+.geometry-results { padding: 0 10px 9px; overflow-x: auto; }
+.geometry-results table { border-collapse: collapse; width: 100%; font-size: 11px; text-align: right; }
+.geometry-results th, .geometry-results td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
+.geometry-results th:first-child, .geometry-results td:first-child { text-align: left; }
+.geometry-results td:not(:first-child) { font-family: var(--mono); color: var(--mint); }
+#geometry-status.error { color: #ffa18c; }

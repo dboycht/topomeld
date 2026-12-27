@@ -74,6 +74,7 @@
           <div id="views" class="tabs" aria-label="显示场">
             <button data-view="density" aria-pressed="true">密度</button><button data-view="stress" aria-pressed="false">应力</button>
             <button data-view="displacement" aria-pressed="false">位移</button><button data-view="deformed" aria-pressed="false">形变</button>
+            <button data-view="geometry" id="geometry-view" aria-pressed="false" disabled>轮廓</button>
           </div>
           <label class="toggle"><input id="grid" type="checkbox" checked> 网格</label>
           <label class="toggle"><input id="deform-motion" type="checkbox" checked> 动画</label>
@@ -83,7 +84,28 @@
           <div class="axis" aria-hidden="true">↑ Y<br>└──→ X</div>
           <div id="probe" class="probe" hidden></div>
         </div>
-        <div class="stage-footer">
+        <div id="geometry-workbench" hidden>
+          <div class="geometry-pair">
+            <figure><figcaption>优化密度场</figcaption><canvas id="geometry-density" aria-label="优化密度场"></canvas></figure>
+            <figure><figcaption>阈值实体轮廓</figcaption><canvas id="geometry-outline" aria-label="阈值实体轮廓"></canvas></figure>
+          </div>
+          <div class="geometry-controls">
+            <label for="geometry-threshold">密度阈值 <output id="geometry-value">0.45</output></label>
+            <input id="geometry-threshold" type="range" min="0" max="1" step="0.01" value="0.45">
+            <label class="toggle"><input id="geometry-pads" type="checkbox"> 保留边界连接垫</label>
+            <button id="geometry-solve" class="primary">复算实体</button>
+            <button id="geometry-svg">导出 SVG</button><button id="geometry-json">几何 JSON</button>
+            <button id="geometry-apply" disabled>在新标签页应用</button>
+          </div>
+          <div class="geometry-results">
+            <table>
+              <thead><tr><th>计算模型</th><th>材料比例</th><th>柔度 (N·mm)</th><th>最大位移 (mm)</th></tr></thead>
+              <tbody id="geometry-metrics"></tbody>
+            </table>
+            <p class="hint" id="geometry-status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="stage-footer" id="stage-footer">
           <span id="view-label">设计域</span><div class="colorbar"><span id="legend-min">0</span><i></i><span id="legend-max">1</span></div>
           <span id="mesh-label"></span>
         </div>

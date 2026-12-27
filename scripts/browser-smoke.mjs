@@ -61,16 +61,16 @@ try {
     if (message.error) reject(new Error(JSON.stringify(message.error)));
     else accept(message.result);
   });
-  function call(method, params = {}) {
+  function call(method, params = {}, sessionId) {
     const seq = ++id;
     return new Promise((accept, reject) => {
       pending.set(seq, [accept, reject]);
-      socket.send(JSON.stringify({ id: seq, method, params }));
+      socket.send(JSON.stringify({ id: seq, method, params, sessionId }));
     });
   }
-  async function evaluate(expression) {
+  async function evaluate(expression, sessionId) {
     const { result, exceptionDetails } = await call('Runtime.evaluate',
-      { expression, returnByValue: true, awaitPromise: true });
+      { expression, returnByValue: true, awaitPromise: true, userGesture: true }, sessionId);
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   }
@@ -185,6 +185,38 @@ try {
   assert.equal(JSON.parse(results).history.length, 41);
   assert.equal(JSON.parse(await readFile(resolve(temp, 'topomeld-model.json'), 'utf8')).schema, 1);
 
+  await click('[data-view=geometry]');
+  await input('geometry-threshold', 1, 'input');
+  await click('#geometry-solve');
+  await untilText('geometry-status', '复算失败');
+  assert.equal(await evaluate(get('geometry-apply') + '.disabled'), true);
+  await input('geometry-threshold', 0.45, 'input');
+  await click('#geometry-pads');
+  await click('#geometry-solve');
+  await untilText('geometry-status', '实体复算完成');
+  assert.match(await text('geometry-metrics'), /42\.0%/);
+  await shot('topomeld-1440x900-geometry');
+  await click('#geometry-svg');
+  await click('#geometry-json');
+  const outline = await eventually(() => readFile(resolve(temp, 'topomeld-outline.svg'), 'utf8'), 'SVG download');
+  assert.match(outline, /width="480mm" height="240mm".*fill-rule="evenodd"/s);
+  const geometry = JSON.parse(await eventually(() => readFile(resolve(temp, 'topomeld-geometry.json'), 'utf8'), 'geometry JSON'));
+  assert.ok(geometry.rings.length && geometry.rings.every(ring => ring.points.length >= 4));
+  assert.equal(geometry.threshold, 0.45);
+  assert.equal(geometry.attachmentPads, true);
+  await click('#geometry-apply');
+  const applied = await eventually(async () => (await (await fetch(address + '/json/list')).json())
+    .find(page => page.type === 'page' && page.id !== tab.id && page.url.startsWith(base)), 'applied model tab');
+  const { sessionId } = await call('Target.attachToTarget', { targetId: applied.id, flatten: true });
+  await eventually(() => evaluate(get('title') + "?.textContent.includes('0.45')", sessionId), 'applied title');
+  assert.equal(await evaluate('location.hash', sessionId), '');
+  await evaluate(get('analyze') + '.click()', sessionId);
+  await eventually(() => evaluate(get('status') + "?.textContent.includes('有限元求解完成')", sessionId),
+    'applied model analysis');
+  assert.equal(await text('frame-label'), '40 / 40');
+  await call('Target.closeTarget', { targetId: applied.id });
+  await click('[data-view=density]');
+
   await input('method', 'genetic');
   await input('limit', 3);
   await click('#restart');
@@ -201,7 +233,7 @@ try {
   assert.equal(await evaluate('document.documentElement.scrollWidth'), 390);
   await shot('topomeld-390x844-mobile');
   assert.deepEqual(runtimeErrors, []);
-  console.log('Browser smoke passed: FEA, animation, brush, boundaries, import, save/restore, SIMP, genetic replay, four exports, mobile.');
+  console.log('Browser smoke passed: FEA, animation, brush, boundaries, import, save/restore, optimization replay, exports, binary geometry FEA and independent tab, mobile.');
 } finally {
   socket?.close();
   child.kill();
