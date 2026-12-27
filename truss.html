@@ -98,7 +98,7 @@
         </div>
       </div>
       <div class="timeline truss-summary">
-        <div class="timeline-head"><h2>求解结果</h2><span id="truss-status" role="status" aria-live="polite"></span></div>
+        <div class="timeline-head"><h2 id="truss-result-heading">求解结果</h2><span id="truss-status" role="status" aria-live="polite"></span></div>
         <div class="truss-summary-metrics">
           <div><small>最大位移 (mm)</small><strong id="truss-max-displacement">—</strong></div>
           <div><small>最大拉力 (N)</small><strong id="truss-max-tension">—</strong></div>
@@ -111,6 +111,31 @@
           <span id="truss-residual" class="hint"></span>
         </div>
       </div>
+      <details id="sizing-panel" class="timeline">
+        <summary>截面优化</summary>
+        <div class="sizing-settings">
+          <label>体积预算 (mm³)<input id="sizing-budget" type="number" step="any" min=".001"></label>
+          <label>迭代上限<input id="sizing-limit" type="number" min="1" max="120" value="40"></label>
+          <button id="sizing-restart">按当前预算重跑</button>
+          <label class="toggle"><input id="sizing-preview" type="checkbox" checked> 显示迭代帧</label>
+        </div>
+        <div class="sizing-compare" id="sizing-compare">
+          目标为最小柔度。每根杆的面积上下界和锁定可在杆件编辑器中设置。
+        </div>
+        <canvas id="sizing-chart" aria-label="截面优化柔度历史曲线"></canvas>
+        <div class="playback sizing-playback">
+          <button id="sizing-back" aria-label="截面历史回退">◀</button>
+          <button id="sizing-play">开始优化</button>
+          <button id="sizing-step">单步</button>
+          <input id="sizing-seek" aria-label="截面优化历史帧" type="range" min="0" max="0" value="0">
+          <output id="sizing-index">—</output>
+        </div>
+        <div class="sizing-footer">
+          <span id="sizing-status" role="status" aria-live="polite"></span>
+          <button id="sizing-json">结果 JSON</button><button id="sizing-csv">历史 CSV</button>
+          <button id="sizing-apply">在新标签页应用</button>
+        </div>
+      </details>
     </section>
     <aside class="panel truss-bar-panel" aria-label="杆件编辑器">
       <div class="panel-title"><span>杆件</span><small id="member-count"></small></div>
@@ -129,11 +154,21 @@
           <label>面积 (mm²)<input type="number" id="member-area" step="any" min=".001"></label>
           <label>弹性模量 (MPa)<input type="number" id="member-young" step="any" min=".001"></label>
         </div>
+        <details class="member-sizing">
+          <summary>截面优化约束</summary>
+          <div class="paired">
+            <label>最小面积 (mm²)<input type="number" id="member-min" step="any" min=".001"></label>
+            <label>最大面积 (mm²)<input type="number" id="member-max" step="any" min=".001"></label>
+          </div>
+          <label class="toggle"><input type="checkbox" id="member-locked"> 锁定原始面积</label>
+          <p class="hint">留空时，范围为原面积的 20% 至 250%。</p>
+        </details>
         <div class="truss-form-actions"><button id="member-apply" class="primary">添加杆件</button><button id="member-delete">删除</button></div>
       </div>
       <div class="section truss-values">
         <h2 id="member-result-title">杆件结果</h2>
         <dl><dt>长度 (mm)</dt><dd id="member-length">—</dd>
+          <dt>显示面积 (mm²)</dt><dd id="member-shown-area">—</dd>
           <dt>轴力 (N)</dt><dd id="member-force">—</dd>
           <dt>轴应力 (MPa)</dt><dd id="member-stress">—</dd>
           <dt>伸长 (mm)</dt><dd id="member-extension">—</dd></dl>

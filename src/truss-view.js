@@ -115,8 +115,8 @@ export function drawTruss(canvas, model, result, camera, options) {
     const position = magnification ? item.position.map((value, i) => value + magnification * u[i]) : item.position;
     return [item.id, { ...project(position), item, position }];
   }));
-  const memberPaths = model.members.map(member => ({
-    member, a: projected.get(member.a), b: projected.get(member.b),
+  const memberPaths = model.members.map((member, index) => ({
+    member, index, a: projected.get(member.a), b: projected.get(member.b),
   })).sort((a, b) => a.a.depth + a.b.depth - b.a.depth - b.b.depth);
 
   if (magnification) {
@@ -130,16 +130,17 @@ export function drawTruss(canvas, model, result, camera, options) {
   const field = options.color === 'stress' ? 'stress' : 'force';
   const extent = Math.max(0, ...(result?.bars ?? []).map(bar => Math.abs(bar[field])));
   ctx.lineCap = 'round';
-  for (const { member, a, b } of memberPaths) {
+  for (const { member, index, a, b } of memberPaths) {
     const active = member.id === options.selectedMember;
     const value = barResult.get(member.id)?.[field];
+    const thickness = options.areas ? 1.8 + 5 * Math.sqrt(options.areas[index] / options.areaScale) : 3.3;
     if (active) {
       ctx.strokeStyle = '#fff5d0';
-      ctx.lineWidth = 7;
+      ctx.lineWidth = thickness + 3.2;
       line(ctx, a, b);
     }
     ctx.strokeStyle = value === undefined || options.color === 'plain' ? '#a8bdba' : axialColor(value, extent);
-    ctx.lineWidth = active ? 4 : 3.3;
+    ctx.lineWidth = thickness;
     line(ctx, a, b);
   }
 

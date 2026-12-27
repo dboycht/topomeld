@@ -55,3 +55,18 @@
 .truss-coordinates tr { border-bottom: 1px solid var(--line); text-align: right; }
 .truss-coordinates th, .truss-coordinates td { padding: 3px 2px; }
 .truss-coordinates button { min-height: 22px; padding: 1px 4px; }
+#sizing-panel summary, .member-sizing summary { cursor: pointer; color: var(--mint); font-weight: 650; }
+.sizing-settings, .sizing-footer { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; margin-top: 8px; }
+.sizing-settings label:not(.toggle) { flex: 1; min-width: 90px; max-width: 165px; }
+.sizing-settings .toggle { align-self: center; }
+.sizing-compare { color: var(--muted); font-size: 11px; margin-top: 7px; }
+#sizing-chart { display: block; width: 100%; height: 72px; }
+#sizing-seek { flex: 1; min-width: 35px; }
+#sizing-index { font: 11px var(--mono); color: var(--muted); }
+#sizing-play { background: var(--orange); border-color: var(--orange); color: #24170c; font-weight: 700; }
+.sizing-footer { align-items: center; }
+.sizing-footer #sizing-status { margin-right: auto; color: var(--mint); font-size: 11px; }
+.sizing-footer #sizing-status.error { color: #ffa18c; }
+.member-sizing { margin-top: 8px; }
+.member-sizing .paired { margin: 7px 0 4px; }
+.truss-studio:has(#sizing-panel[open]) .truss-canvas-wrap { height: clamp(280px, 41vh, 520px); }

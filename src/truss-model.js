@@ -50,6 +50,9 @@ export function trussPreset(kind = 'bridge') {
 
 export const vectorBetween = (a, b) => b.position.map((value, i) => value - a.position[i]);
 export const barLength = (a, b) => Math.hypot(...vectorBetween(a, b));
+export const sizingBounds = member => member.sizing ?? {
+  min: Math.max(0.001, member.area * 0.2), max: Math.min(1e9, member.area * 2.5), locked: false,
+};
 
 export function validateTruss(value) {
   const range = (x, lower, upper) => Number.isFinite(x) && x >= lower && x <= upper;
@@ -77,8 +80,15 @@ export function validateTruss(value) {
     check(!edges.has(key), '节点 #' + a + ' 和 #' + b + ' 之间已有杆件。');
     check(barLength(nodes.get(a), nodes.get(b)) >= 1e-8, '杆件 #' + number + ' 的长度为零或过小。');
     check(range(area, 0.001, 1e9) && range(young, 0.001, 1e9), '杆件 #' + number + ' 的截面积或弹性模量无效。');
+    const sizing = item.sizing;
+    if (sizing !== undefined) {
+      check(sizing && range(sizing.min, 0.001, 1e9) && range(sizing.max, sizing.min, 1e9)
+        && typeof sizing.locked === 'boolean', '杆件 #' + number + ' 的截面上下界无效。');
+      check(!sizing.locked || range(area, sizing.min, sizing.max), '杆件 #' + number + ' 的锁定截面不在上下界内。');
+    }
     edges.add(key);
-    members.set(number, { id: number, a, b, area, young });
+    members.set(number, { id: number, a, b, area, young,
+      ...(sizing ? { sizing: { min: sizing.min, max: sizing.max, locked: sizing.locked } } : {}) });
   }
   const name = typeof value.name === 'string' ? value.name.trim().slice(0, 80) : '';
   return { schema: trussSchema, name: name || '新建桁架', nodes: [...nodes.values()], members: [...members.values()] };
