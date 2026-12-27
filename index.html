@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121719">
+  <title>TopoMeld · 结构优化工作台</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="branding"><div class="mark" aria-hidden="true">◩</div><div><strong>TopoMeld</strong><small>STRUCTURAL DESIGN LAB</small></div></div>
+    <div class="file-actions">
+      <button id="open">导入 JSON</button><input id="file" type="file" accept=".json,application/json" hidden>
+      <button id="save">本地保存</button><button id="restore">读取存档</button>
+      <select id="export" aria-label="导出"><option value="">导出 ▾</option><option value="model">模型 JSON</option><option value="run">结果、历史 JSON</option><option value="csv">历史 CSV</option><option value="image">当前视图 PNG</option></select>
+    </div>
+    <span class="local"><i></i> 本地工作区</span>
+  </header>
+  <main class="layout">
+    <aside class="panel model-panel">
+      <div class="panel-title"><span>模型</span><small>MODEL</small></div>
+      <label class="wide">项目名<input id="name" maxlength="80"></label>
+      <label class="wide">起始模板<select id="preset">
+        <option value="cantilever">悬臂梁</option><option value="bridge">简支桥架</option><option value="blank">新建矩形域</option>
+      </select></label>
+      <button id="load-preset" class="wide secondary">加载模板</button>
+      <div class="section">
+        <h2>设计域</h2>
+        <div class="paired">
+          <label>宽度 (mm)<input id="width" type="number" min=".001" step="any"></label>
+          <label>高度 (mm)<input id="height" type="number" min=".001" step="any"></label>
+          <label>X 单元<input id="nx" type="number" min="2" max="96"></label>
+          <label>Y 单元<input id="ny" type="number" min="2" max="64"></label>
+        </div>
+      </div>
+      <div class="section">
+        <h2>均匀材料</h2>
+        <div class="paired">
+          <label>弹性模量 (MPa)<input id="young" type="number" min=".001" step="any"></label>
+          <label>泊松比<input id="poisson" type="number" min="-.49" max=".49" step="any"></label>
+          <label>厚度 (mm)<input id="thickness" type="number" min=".001" step="any"></label>
+          <button id="apply-model" class="secondary self-end">应用参数</button>
+        </div>
+      </div>
+      <div class="section">
+        <h2>画布工具</h2>
+        <div id="tools" class="tools" aria-label="画布工具">
+          <button data-tool="inspect" aria-pressed="true">查看</button>
+          <button data-tool="solid" aria-pressed="false">铺材料</button>
+          <button data-tool="void" aria-pressed="false">挖空</button>
+          <button data-tool="keep" aria-pressed="false">保留</button>
+          <button data-tool="support" aria-pressed="false">放支撑</button>
+          <button data-tool="load" aria-pressed="false">放载荷</button>
+        </div>
+        <div id="brush-params" class="paired" hidden><label>笔刷半径 (格)<input id="brush" type="number" min="0" max="8" value="0"></label></div>
+        <div id="support-params" hidden>
+          <label class="wide">约束轴<select id="axes"><option value="xy">锁定 X + Y</option><option value="x">仅锁定 X</option><option value="y">仅锁定 Y</option><option value="">移除支撑</option></select></label>
+        </div>
+        <div id="load-params" class="paired" hidden>
+          <label>Fx (N)<input id="fx" type="number" value="0" step="any"></label>
+          <label>Fy (N)<input id="fy" type="number" value="-1000" step="any"></label>
+        </div>
+        <p id="tool-help" class="hint">悬停查看单元数值。点击节点查看边界条件。</p>
+      </div>
+    </aside>
+    <section class="studio" aria-label="结构视图和时间线">
+      <div class="stage-heading">
+        <div><div id="model-meta" class="eyebrow"></div><h1 id="title"></h1></div>
+        <button id="analyze" class="primary">运行有限元</button>
+      </div>
+      <div class="stage">
+        <div class="stage-bar">
+          <div id="views" class="tabs" aria-label="显示场">
+            <button data-view="density" aria-pressed="true">密度</button><button data-view="stress" aria-pressed="false">应力</button>
+            <button data-view="displacement" aria-pressed="false">位移</button><button data-view="deformed" aria-pressed="false">形变</button>
+          </div>
+          <label class="toggle"><input id="grid" type="checkbox" checked> 网格</label>
+          <label class="toggle"><input id="deform-motion" type="checkbox" checked> 动画</label>
+        </div>
+        <div id="canvas-wrap">
+          <canvas id="view" aria-label="有限元网格，可使用左侧画布工具绘制材料和设置节点"></canvas>
+          <div class="axis" aria-hidden="true">↑ Y<br>└──→ X</div>
+          <div id="probe" class="probe" hidden></div>
+        </div>
+        <div class="stage-footer">
+          <span id="view-label">设计域</span><div class="colorbar"><span id="legend-min">0</span><i></i><span id="legend-max">1</span></div>
+          <span id="mesh-label"></span>
+        </div>
+      </div>
+      <div class="timeline">
+        <div class="timeline-head"><h2>优化历史 <small id="history-count"></small></h2><span id="status" role="status" aria-live="polite"></span></div>
+        <canvas id="chart" aria-label="柔度历史曲线"></canvas>
+        <div class="playback">
+          <button id="back" aria-label="回退一帧" title="回退一帧">◀</button>
+          <button id="play" aria-label="开始优化">开始优化</button>
+          <button id="step" aria-label="单步">单步</button>
+          <input id="seek" aria-label="历史帧" type="range" min="0" max="0" value="0" disabled>
+          <output id="frame-label">—</output>
+        </div>
+      </div>
+    </section>
+    <aside class="panel result-panel">
+      <div class="panel-title"><span>求解与指标</span><small>SOLVER</small></div>
+      <div class="metrics">
+        <div><span>柔度</span><strong id="compliance">—</strong><small>N·mm</small></div>
+        <div><span>材料体积分数</span><strong id="volume">100.0%</strong></div>
+        <div><span>最大位移</span><strong id="displacement">—</strong><small>mm</small></div>
+        <div><span>最大等效应力</span><strong id="stress">—</strong><small>MPa</small></div>
+      </div>
+      <p id="residual" class="hint"></p>
+      <div class="section">
+        <h2>优化参数</h2>
+        <label class="wide">算法<select id="method"><option value="simp">SIMP · 密度拓扑优化</option><option value="genetic">遗传算法 · 密度基因</option></select></label>
+        <div class="paired">
+          <label>目标体积 (%)<input id="volume-param" type="number" min="10" max="100" value="42"></label>
+          <label>滤波半径 (格)<input id="radius" type="number" min="1" max="5" step=".1" value="2"></label>
+          <label>SIMP 惩罚指数<input id="penalty" type="number" min="1" max="5" step=".1" value="3"></label>
+          <label>迭代上限<input id="limit" type="number" min="1" max="200" value="60"></label>
+        </div>
+        <label class="wide" id="seed-label" hidden>遗传随机种子<input id="seed" type="number" min="1" max="4294967295" value="17"></label>
+        <button id="restart" class="secondary wide">按当前参数重新优化</button>
+      </div>
+      <div class="section">
+        <h2>结果对比</h2>
+        <button id="pin" class="secondary wide" disabled>设当前结果为参照</button>
+        <p id="comparison" class="hint">可固定任一求解结果，对比柔度、材料体积与位移。</p>
+      </div>
+      <div class="section">
+        <h2>边界条件 <small id="boundary-count"></small></h2>
+        <div id="boundaries" class="boundaries"></div>
+      </div>
+    </aside>
+  </main>
+  <footer class="bottom"><span>二维平面应力 · 线弹性 · 小变形</span><span id="version"></span><span>教育与概念设计</span></footer>
+  <script type="module" src="/src/app.js"></script>
+</body>
+</html>

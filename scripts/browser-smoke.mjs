@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, mkdir, readFile, writeFile, rm, readdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { preset } from '../src/model.js';
+
+const browserExecutable = process.env.TOPOMELD_BROWSER;
+const base = process.env.TOPOMELD_URL || 'http://127.0.0.1:4188';
+if (!browserExecutable) throw new Error('Set TOPOMELD_BROWSER to a Chromium or Edge executable.');
+
+async function eventually(action, label) {
+  let lastError;
+  for (let i = 0; i < 230; i++) {
+    try {
+      const result = await action();
+      if (result) return result;
+    } catch (error) {
+      lastError = error;
+    }
+    await delay(80);
+  }
+  throw new Error('Timed out: ' + label, { cause: lastError });
+}
+
+await mkdir('.tmp', { recursive: true });
+await mkdir('out/shots', { recursive: true });
+const temp = await mkdtemp(resolve('.tmp/profile-'));
+const source = resolve(temp, 'bridge.json');
+await writeFile(source, JSON.stringify({ ...preset('bridge'), name: 'Imported bridge' }));
+const child = spawn(browserExecutable, [
+  '--headless=new', '--remote-debugging-port=0', '--no-first-run', '--disable-breakpad',
+  '--disable-background-networking', '--disable-sync', '--no-default-browser-check',
+  '--user-data-dir=' + temp, 'about:blank',
+], { stdio: 'ignore' });
+const exited = new Promise(resolveExit => {
+  child.once('exit', resolveExit);
+  child.once('error', resolveExit);
+});
+let socket;
+
+try {
+  const port = await eventually(async () => (await readFile(resolve(temp, 'DevToolsActivePort'), 'utf8')).split('\n')[0],
+    'Chromium DevTools');
+  const address = 'http://127.0.0.1:' + port;
+  const tab = (await (await fetch(address + '/json/list')).json()).find(item => item.type === 'page');
+  socket = new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise((resolveOpen, reject) => {
+    socket.addEventListener('open', resolveOpen, { once: true });
+    socket.addEventListener('error', reject, { once: true });
+  });
+  let id = 0;
+  const pending = new Map();
+  const runtimeErrors = [];
+  socket.addEventListener('message', ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.method === 'Runtime.exceptionThrown') runtimeErrors.push(message.params);
+    if (!pending.has(message.id)) return;
+    const [accept, reject] = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(new Error(JSON.stringify(message.error)));
+    else accept(message.result);
+  });
+  function call(method, params = {}) {
+    const seq = ++id;
+    return new Promise((accept, reject) => {
+      pending.set(seq, [accept, reject]);
+      socket.send(JSON.stringify({ id: seq, method, params }));
+    });
+  }
+  async function evaluate(expression) {
+    const { result, exceptionDetails } = await call('Runtime.evaluate',
+      { expression, returnByValue: true, awaitPromise: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  }
+  const get = id => 'document.getElementById(' + JSON.stringify(id) + ')';
+  const text = id => evaluate(get(id) + '.textContent');
+  const untilText = (id, phrase) => eventually(async () => (await text(id)).includes(phrase), id + ' ' + phrase);
+  const click = selector => evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()');
+  function input(id, value, event = 'change') {
+    return evaluate(get(id) + '.value=' + JSON.stringify(value) + ';'
+      + get(id) + '.dispatchEvent(new Event(' + JSON.stringify(event) + ', { bubbles:true }))');
+  }
+  async function pointer(x, y) {
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+  }
+  async function cell(x, y) {
+    const p = await evaluate(`(() => { const r = document.querySelector('#view').getBoundingClientRect();
+      const m = Math.max(22, Math.min(63, r.width * 0.095, r.height * 0.15));
+      const w = Number(document.querySelector('#width').value);
+      const h = Number(document.querySelector('#height').value);
+      const nx = Number(document.querySelector('#nx').value);
+      const ny = Number(document.querySelector('#ny').value);
+      const s = Math.min((r.width - 2 * m) / w, (r.height - 2 * m) / h);
+      return [r.left + (r.width - w * s) / 2 + w * s * ${x} / nx,
+       r.top + (r.height - h * s) / 2 + h * s * (ny - ${y}) / ny]; })()`);
+    await pointer(...p);
+  }
+  async function shot(name) {
+    const { data } = await call('Page.captureScreenshot', { format: 'png' });
+    await writeFile(resolve('out/shots', name + '.png'), Buffer.from(data, 'base64'));
+  }
+
+  await Promise.all([call('Page.enable'), call('Runtime.enable'), call('DOM.enable')]);
+  await call('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: temp });
+  await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await call('Page.navigate', { url: base });
+  await untilText('status', '编辑模型');
+
+  await click('#analyze');
+  await untilText('status', '有限元求解完成');
+  assert.ok(Number(await text('compliance')) > 0);
+  assert.match(await text('residual'), /e-/);
+  await shot('topomeld-1440x900-stress');
+  await click('[data-view=deformed]');
+  await delay(200);
+  const firstImage = await evaluate("document.querySelector('#view').toDataURL()");
+  await delay(180);
+  assert.notEqual(await evaluate("document.querySelector('#view').toDataURL()"), firstImage);
+
+  await click('[data-tool=void]');
+  await cell(9.5, 21.5);
+  await click('[data-tool=keep]');
+  await cell(10.5, 21.5);
+  await click('[data-tool=load]');
+  await input('fx', 200);
+  await input('fy', -400);
+  await cell(42, 12);
+  await click('[data-tool=support]');
+  await input('axes', 'y');
+  await cell(1, 0);
+  await click('#save');
+  const saved = await evaluate("JSON.parse(localStorage.getItem('topomeld-model-v1'))");
+  assert.equal(saved.mask[21 * 48 + 9], 0);
+  assert.equal(saved.mask[21 * 48 + 10], 2);
+  assert.ok(saved.loads.some(l => l.fx === 200 && l.fy === -400));
+  assert.ok(saved.supports.some(s => s.id === 1 && !s.x && s.y));
+  await click('#load-preset');
+  await click('#restore');
+  assert.match(await text('boundary-count'), /26 支撑 \/ 2 载荷/);
+  await click('#analyze');
+  await untilText('status', '有限元求解完成');
+
+  const { root } = await call('DOM.getDocument');
+  const { nodeId } = await call('DOM.querySelector', { nodeId: root.nodeId, selector: '#file' });
+  await call('DOM.setFileInputFiles', { nodeId, files: [source] });
+  await untilText('title', 'Imported bridge');
+  assert.equal(await evaluate(get('probe') + '.hidden'), true);
+  await click('#analyze');
+  await untilText('status', '有限元求解完成');
+  assert.match(await evaluate(get('boundaries') + '.textContent'), /500 N/);
+
+  await click('#load-preset');
+  await input('limit', 40);
+  await click('#play');
+  await eventually(async () => Number((await text('frame-label')).split(' / ')[0]) >= 3, 'live iterations');
+  await click('#play');
+  await eventually(async () => !(await evaluate(get('step') + '.disabled')), 'pause');
+  const paused = await text('frame-label');
+  await delay(450);
+  assert.equal(await text('frame-label'), paused);
+  await input('seek', 2, 'input');
+  const compliance = await text('compliance');
+  await click('#back');
+  await click('#step');
+  await untilText('frame-label', '2 / 2');
+  assert.equal(await text('compliance'), compliance);
+  await click('#pin');
+  await click('#play');
+  await untilText('status', '已达到迭代上限');
+  assert.equal(await text('frame-label'), '40 / 40');
+  assert.equal(await text('volume'), '42.0%');
+  await delay(240);
+  await shot('topomeld-1440x900-optimization');
+  await input('export', 'csv');
+  await input('export', 'run');
+  await input('export', 'model');
+  await input('export', 'image');
+  await eventually(async () => (await readdir(temp)).includes('topomeld-viewport.png'), 'PNG export');
+  const csv = await eventually(() => readFile(resolve(temp, 'topomeld-history.csv'), 'utf8'), 'CSV export');
+  assert.equal(csv.trim().split('\n').length, 42);
+  const results = await eventually(() => readFile(resolve(temp, 'topomeld-results.json'), 'utf8'), 'results export');
+  assert.equal(JSON.parse(results).history.length, 41);
+  assert.equal(JSON.parse(await readFile(resolve(temp, 'topomeld-model.json'), 'utf8')).schema, 1);
+
+  await input('method', 'genetic');
+  await input('limit', 3);
+  await click('#restart');
+  await untilText('status', '已达到迭代上限');
+  assert.equal(await text('frame-label'), '3 / 3');
+  const genetic = await text('compliance');
+  await input('seek', 1, 'input');
+  await click('#play');
+  await untilText('status', '已达到迭代上限');
+  assert.equal(await text('compliance'), genetic);
+
+  await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await delay(220);
+  assert.equal(await evaluate('document.documentElement.scrollWidth'), 390);
+  await shot('topomeld-390x844-mobile');
+  assert.deepEqual(runtimeErrors, []);
+  console.log('Browser smoke passed: FEA, animation, brush, boundaries, import, save/restore, SIMP, genetic replay, four exports, mobile.');
+} finally {
+  socket?.close();
+  child.kill();
+  await exited;
+  await rm(temp, { recursive: true, force: true, maxRetries: 3 });
+}
