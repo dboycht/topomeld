@@ -1,3 +1,5 @@
+import { casesOf } from './model.js';
+
 const turns = [1, 0, 3, 2];
 
 function contours(mask, nx, ny) {
@@ -51,7 +53,7 @@ export function thresholdGeometry(model, densities, threshold, attachmentPads = 
   }
   const mask = model.mask.map((value, i) => value === 2 ? 2 : Number(value === 1 && densities[i] >= threshold));
   if (attachmentPads) {
-    for (const { id } of [...model.supports, ...model.loads]) {
+    for (const { id } of [...model.supports, ...casesOf(model).flatMap(item => item.loads)]) {
       const x = id % (model.nx + 1);
       const y = Math.floor(id / (model.nx + 1));
       for (const j of [y - 1, y]) {

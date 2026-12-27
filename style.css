@@ -122,3 +122,16 @@ button[aria-pressed=true] { color: var(--orange); background: #3a2c21; border-co
 #workspace-progress { color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 18px; width: min(360px, 92vw); }
 #workspace-progress p { margin-bottom: 14px; color: var(--muted); }
 #workspace-progress::backdrop { background: #101617b8; }
+.case-bar { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.case-bar select { min-width: 110px; max-width: 58%; margin-right: auto; }
+.case-bar details { position: relative; }
+.case-bar summary { cursor: pointer; color: var(--mint); padding: 4px; }
+.case-editor { width: min(265px, 75vw); position: absolute; z-index: 3; right: 0; top: calc(100% + 6px); padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 22px #101617d9; }
+.case-actions { margin-top: 8px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.case-actions button { padding-inline: 4px; }
+.case-table-wrap { overflow-x: auto; margin-top: 6px; }
+.case-table-wrap table { width: 100%; border-collapse: collapse; text-align: right; font-size: 9px; }
+.case-table-wrap th, .case-table-wrap td { border-bottom: 1px solid var(--line); padding: 3px; }
+.case-table-wrap :is(th, td):first-child { text-align: left; }
+.case-table-wrap td { font-family: var(--mono); color: var(--mint); }
+.case-table-wrap button { max-width: 70px; overflow: hidden; text-overflow: ellipsis; min-height: 23px; font-size: 10px; padding: 1px 4px; }

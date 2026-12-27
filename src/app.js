@@ -1,7 +1,8 @@
-import { node, preset, remesh, validateModel } from './model.js';
+import { casesOf, maxCases, node, preset, remesh, validateModel, withCases } from './model.js';
 import { drawMesh, drawHistory, placement } from './drawing.js';
 import { geometryPanel } from './geometry-panel.js';
 import { decodeWorkspace, validateWorkspace, workspaceEngine, workspaceMaxBytes, workspaceSchema } from './workspace.js';
+import { caseField, nodeMagnitude } from './case-fields.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');
@@ -22,6 +23,8 @@ let model = preset();
 let tool = 'inspect';
 let view = 'density';
 let selected = null;
+let caseIndex = 0;
+let caseControlsKey = '';
 let worker;
 let busy = false;
 let playing = false;
@@ -38,6 +41,7 @@ let animation = 0;
 let brushPoint = null;
 
 const current = () => frames[cursor] ?? linear;
+const caseLoads = () => casesOf(model)[caseIndex]?.loads ?? [];
 const numeric = id => $(id).valueAsNumber;
 const format = value => {
   if (!Number.isFinite(value)) return '—';
@@ -84,10 +88,11 @@ function discardResults() {
   runParams = null;
 }
 
-function applyModel(next, resetSelection = true) {
+function applyModel(next, resetSelection = true, nextCase = caseIndex) {
   const valid = validateModel(next);
   discardResults();
   model = valid;
+  caseIndex = nextCase >= -1 && nextCase < casesOf(model).length ? nextCase : 0;
   if (resetSelection) selected = null;
   syncFields();
   status('模型已更新，可运行有限元。');
@@ -96,9 +101,11 @@ function applyModel(next, resetSelection = true) {
 
 function refreshBoundaries() {
   const rows = [];
-  const loads = new Map(model.loads.map(load => [load.id, load]));
+  const loads = new Map(caseLoads().map(load => [load.id, load]));
   const supports = new Map(model.supports.map(support => [support.id, support]));
-  const reactions = new Map((current()?.result.reactions ?? []).map(reaction => [reaction.id, reaction]));
+  const fields = caseIndex < 0 ? null : caseField(current()?.result, caseIndex);
+  const reactions = new Map((fields?.reactions ?? [])
+    .map(reaction => [reaction.id, reaction]));
   const ids = [...new Set([...loads.keys(), ...supports.keys()])].sort((a, b) => a - b);
   for (const id of ids) {
     const row = document.createElement('div');
@@ -124,11 +131,12 @@ function refreshBoundaries() {
       applyModel({ ...model, supports: model.supports.filter(s => s.id !== id) }, false);
     }));
     if (load) row.append(removeButton('删载荷', () => {
-      applyModel({ ...model, loads: model.loads.filter(l => l.id !== id) }, false);
+      replaceLoads(caseLoads().filter(l => l.id !== id));
     }));
     rows.push(row);
   }
-  $('boundary-count').textContent = model.supports.length + ' 支撑 / ' + model.loads.length + ' 载荷';
+  $('boundary-count').textContent = model.supports.length + ' 支撑 / '
+    + (caseIndex < 0 ? '请选择工况查看载荷与反力' : caseLoads().length + ' 载荷');
   $('boundaries').replaceChildren(...rows);
 }
 
@@ -145,26 +153,85 @@ function comparison(frame) {
   const dv = Math.round(1000 * (frame.volume - pinned.volume)) / 10;
   return '相比' + pinned.label + ' · 柔度 ' + diff(frame.result.compliance, pinned.result.compliance)
     + ' · 材料 ' + (dv >= 0 ? '+' : '') + dv.toFixed(1) + ' 个百分点'
-    + ' · 位移 ' + diff(frame.result.maxDisplacement, pinned.result.maxDisplacement);
+    + ' · 峰值位移 ' + diff(frame.result.maxDisplacement, pinned.result.maxDisplacement);
+}
+
+function selectCase(index) {
+  caseIndex = index;
+  selected = null;
+  $('probe').hidden = true;
+  if (index < 0) {
+    setTool('inspect');
+    if (view === 'deformed') selectView('displacement');
+  }
+  refresh();
+}
+
+function refreshCases(result) {
+  const cases = casesOf(model);
+  if (caseIndex < 0 && cases.length < 2) caseIndex = 0;
+  const key = JSON.stringify([caseIndex, cases.map(({ name, weight }) => [name, weight])]);
+  if (key !== caseControlsKey) {
+    caseControlsKey = key;
+    const options = cases.map(({ name }, index) => new Option(name, index));
+    if (cases.length > 1) options.push(new Option('工况包络', -1));
+    $('case-select').replaceChildren(...options);
+    $('case-select').value = caseIndex;
+    $('case-name').value = cases[caseIndex]?.name ?? '';
+    $('case-weight').value = cases[caseIndex]?.weight ?? '';
+  }
+  $('case-name').disabled = $('case-weight').disabled = $('case-apply').disabled = caseIndex < 0;
+  $('case-add').disabled = cases.length >= maxCases;
+  $('case-copy').disabled = caseIndex < 0 || cases.length >= maxCases;
+  $('case-delete').disabled = caseIndex < 0 || cases.length < 2;
+  $('case-results').hidden = !result?.cases;
+  $('compliance-caption').textContent = model.schema === 2 ? '加权柔度' : '柔度';
+  $('chart').setAttribute('aria-label', model.schema === 2 ? '加权柔度历史曲线' : '柔度历史曲线');
+  const deformed = document.querySelector('[data-view=deformed]');
+  deformed.disabled = caseIndex < 0;
+  deformed.title = caseIndex < 0 ? '选择具体工况查看形变' : '';
+  if (!result?.cases) return;
+  $('worst-case').textContent = '最大柔度 · ' + result.cases[result.worstCase].name;
+  $('case-metrics').replaceChildren(...result.cases.map((fields, index) => {
+    const tr = document.createElement('tr');
+    const label = document.createElement('th');
+    const button = document.createElement('button');
+    button.textContent = button.title = fields.name;
+    button.setAttribute('aria-pressed', String(index === caseIndex));
+    button.onclick = () => selectCase(index);
+    label.scope = 'row';
+    label.append(button);
+    tr.append(label);
+    for (const value of [fields.weight, fields.compliance, fields.maxStress, fields.maxDisplacement]) {
+      const td = document.createElement('td');
+      td.textContent = format(value);
+      tr.append(td);
+    }
+    return tr;
+  }));
 }
 
 function refresh() {
   const frame = current();
   const result = frame?.result;
+  refreshCases(result);
+  const field = caseIndex < 0 ? result : caseField(result, caseIndex);
   if (view === 'geometry' && !frame?.density) selectView('density');
   const showGeometry = view === 'geometry';
   $('canvas-wrap').hidden = showGeometry;
   $('stage-footer').hidden = showGeometry;
   $('grid').parentElement.hidden = $('deform-motion').parentElement.hidden = showGeometry;
-  geometry.sync(showGeometry, model, frame);
+  geometry.sync(showGeometry, model, frame, caseLoads());
   $('title').textContent = model.name;
   $('model-meta').textContent = 'PLANE STRESS / 2D';
   $('mesh-label').textContent = model.nx + ' × ' + model.ny + ' 网格 · 材料单元 ' + model.mask.filter(Boolean).length;
   $('compliance').textContent = format(result?.compliance);
   $('volume').textContent = percent(frame?.volume ?? 1);
-  $('displacement').textContent = format(result?.maxDisplacement);
-  $('stress').textContent = format(result?.maxStress);
-  $('residual').textContent = result ? '自由自由度最大残差 ' + format(result.residual) + ' N' : '';
+  $('displacement').textContent = format(field?.maxDisplacement);
+  $('stress').textContent = format(field?.maxStress);
+  const context = casesOf(model).length > 1
+    ? (caseIndex < 0 ? '包络' : casesOf(model)[caseIndex].name) + ' · ' : '';
+  $('residual').textContent = field ? context + '自由度最大残差 ' + format(field.residual) + ' N' : '';
   $('comparison').textContent = comparison(frame);
   $('pin').disabled = !frame;
   $('history-count').textContent = frames.length ? frames.length + ' 帧' : '';
@@ -183,14 +250,14 @@ function refresh() {
   $('seed-label').hidden = params().method !== 'genetic';
   $('view-label').textContent = {
     density: frame?.density ? '物理密度 ρ' : '设计域 · 绿色为保留区',
-    stress: result ? '单元中心 von Mises (MPa)' : '运行求解后查看应力',
-    displacement: result ? '节点位移模长 (mm) · 单元平均色带' : '运行求解后查看位移',
-    deformed: result ? '放大显示 · 峰值 ' + format(result.maxDisplacement) + ' mm' : '运行求解后查看形变',
+    stress: field ? context + '单元中心 von Mises (MPa)' : '运行求解后查看应力',
+    displacement: field ? context + '节点位移模长 (mm) · 单元平均色带' : '运行求解后查看位移',
+    deformed: field ? context + '放大显示 · 峰值 ' + format(field.maxDisplacement) + ' mm' : '运行求解后查看形变',
   }[view];
   const thermal = view === 'stress' || view === 'displacement';
   document.querySelector('.colorbar').classList.toggle('thermal', thermal);
-  $('legend-max').textContent = view === 'stress' ? format(result?.maxStress)
-    : view === 'displacement' ? format(result?.maxDisplacement) : '1';
+  $('legend-max').textContent = view === 'stress' ? format(field?.maxStress)
+    : view === 'displacement' ? format(field?.maxDisplacement) : '1';
   refreshBoundaries();
   drawHistory($('chart'), frames, cursor);
   requestDraw();
@@ -208,7 +275,8 @@ function render(now) {
   const blend = smooth && previous ? Math.max(0, Math.min(1, (now - blendStarted) / 210)) : 1;
   const deforming = smooth && view === 'deformed' && frame;
   const phase = deforming ? 0.55 - 0.45 * Math.cos(now / 310) : 1;
-  drawMesh(canvas, { model, frame, previous, blend, view, grid: $('grid').checked, selected, phase });
+  drawMesh(canvas, { model, frame, previous, blend, view, grid: $('grid').checked, selected, phase,
+    field: view === 'density' ? frame?.result : caseField(frame?.result, caseIndex), loads: caseLoads() });
   if (blend === 1) previous = null;
   if (deforming || blend < 1) requestDraw();
 }
@@ -315,6 +383,7 @@ function advance() {
 
 function setTool(next) {
   tool = next;
+  if (next === 'load' && caseIndex < 0) selectCase(0);
   document.querySelectorAll('[data-tool]').forEach(button =>
     button.setAttribute('aria-pressed', String(button.dataset.tool === tool)));
   $('tool-help').textContent = toolHelp[tool];
@@ -342,12 +411,14 @@ function probeNode(id) {
   const x = id % (model.nx + 1);
   const y = Math.floor(id / (model.nx + 1));
   const support = model.supports.find(s => s.id === id);
-  const load = model.loads.find(l => l.id === id);
-  const u = current()?.result.displacement;
+  const load = caseLoads().find(l => l.id === id);
+  const field = caseField(current()?.result, caseIndex);
+  const u = field?.displacement;
   $('probe').textContent = '节点 (' + x + ', ' + y + ')'
     + (support ? ' · 锁 ' + (support.x ? 'X' : '') + (support.y ? 'Y' : '') : '')
     + (load ? ' · F = (' + format(load.fx) + ', ' + format(load.fy) + ') N' : '')
-    + (u ? ' · U = (' + format(u[2 * id]) + ', ' + format(u[2 * id + 1]) + ') mm' : '');
+    + (u ? ' · U = (' + format(u[2 * id]) + ', ' + format(u[2 * id + 1]) + ') mm'
+      : field ? ' · |U| 包络 ' + format(nodeMagnitude(field, id)) + ' mm' : '');
   $('probe').hidden = false;
 }
 
@@ -401,12 +472,21 @@ function editNode(id) {
     const fx = numeric('fx');
     const fy = numeric('fy');
     if (!Number.isFinite(fx) || !Number.isFinite(fy)) throw new Error('请填写 Fx 和 Fy。');
-    const loads = model.loads.filter(l => l.id !== id);
+    const loads = caseLoads().filter(l => l.id !== id);
     if (fx || fy) loads.push({ id, fx, fy });
-    applyModel({ ...model, loads }, false);
+    replaceLoads(loads);
   }
   probeNode(id);
   requestDraw();
+}
+
+function replaceLoads(loads) {
+  if (model.schema === 1) {
+    applyModel({ ...model, loads }, false);
+    return;
+  }
+  const cases = casesOf(model).map((item, index) => index === caseIndex ? { ...item, loads } : item);
+  applyModel(withCases(model, cases), false);
 }
 
 canvas.addEventListener('pointerdown', event => {
@@ -439,9 +519,10 @@ canvas.addEventListener('pointermove', event => {
   }
   const cell = y * model.nx + x;
   const frame = current();
+  const field = caseField(frame?.result, caseIndex);
   $('probe').textContent = '单元 (' + x + ', ' + y + ')'
     + (model.mask[cell] ? ' · ρ ' + format(frame?.density?.[cell] ?? 1) : ' · 空区')
-    + (frame && model.mask[cell] ? ' · σvM ' + format(frame.result.stress[cell]) + ' MPa' : '');
+    + (field && model.mask[cell] ? ' · σvM ' + format(field.stress[cell]) + ' MPa' : '');
   $('probe').hidden = false;
 });
 for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
@@ -458,10 +539,14 @@ function download(name, type, contents) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function serializeResult({ stress, displacement, energy, cases, ...metrics }) {
+  return cases ? { ...metrics, cases: cases.map(serializeResult) }
+    : { ...metrics, stress: Array.from(stress), displacement: Array.from(displacement) };
+}
+
 function serialize(frame) {
-  const { stress, displacement, energy, ...metrics } = frame.result;
   return { ...frame, density: frame.density ? Array.from(frame.density) : undefined,
-    result: { ...metrics, stress: Array.from(stress), displacement: Array.from(displacement) } };
+    result: serializeResult(frame.result) };
 }
 
 function exportFile(kind) {
@@ -472,6 +557,8 @@ function exportFile(kind) {
     const history = frames.map(({ index, change, volume, density, result }) => ({
       index, change, volume, compliance: result.compliance, maxStress: result.maxStress,
       maxDisplacement: result.maxDisplacement, density: Array.from(density),
+      cases: result.cases?.map(({ name, weight, compliance, maxStress, maxDisplacement }) =>
+        ({ name, weight, compliance, maxStress, maxDisplacement })),
     }));
     download('topomeld-results.json', 'application/json',
       JSON.stringify({ model, params: runParams, cursor, result: serialize(frame), history }));
@@ -480,8 +567,9 @@ function exportFile(kind) {
     if (!frames.length) throw new Error('请先运行优化，再导出历史。');
     const rows = frames.map(f => [f.index, f.result.compliance, f.volume,
       f.result.maxDisplacement, f.result.maxStress, f.change].join(','));
+    const label = model.schema === 2 ? 'weighted_compliance_N_mm' : 'compliance_N_mm';
     download('topomeld-history.csv', 'text/csv',
-      ['iteration,compliance_N_mm,volume_fraction,max_displacement_mm,max_stress_MPa,max_density_change', ...rows].join('\n') + '\n');
+      ['iteration,' + label + ',volume_fraction,max_displacement_mm,max_stress_MPa,max_density_change', ...rows].join('\n') + '\n');
   }
   if (kind === 'image') canvas.toBlob(blob => {
     if (blob) download('topomeld-viewport.png', 'image/png', blob);
@@ -498,13 +586,13 @@ function guarded(action) {
 function archiveWorkspace() {
   return JSON.stringify(validateWorkspace({
     schema: workspaceSchema, engine: workspaceEngine, model, settings: params(),
-    limit: numeric('limit'), view, linear: Boolean(linear), cursor,
+    limit: numeric('limit'), view, linear: Boolean(linear), cursor, caseIndex,
     display: { grid: $('grid').checked, animation: $('deform-motion').checked,
       threshold: numeric('geometry-threshold'), pads: $('geometry-pads').checked },
     run: frames.length ? { params: runParams, checkpoints: frames.map(frame => frame.result.compliance) } : null,
     reference: pinned ? { label: pinned.label, volume: pinned.volume, compliance: pinned.result.compliance,
       maxDisplacement: pinned.result.maxDisplacement } : null,
-  }), null, 2);
+  }));
 }
 
 function restoreWorkspace(text) {
@@ -543,6 +631,7 @@ function restoreWorkspace(text) {
     discardResults();
     bindWorker(candidate);
     model = archive.model;
+    caseIndex = archive.caseIndex;
     selected = null;
     linear = data.restored.solid ? { result: data.restored.solid, volume: 1 } : null;
     frames = data.restored.frames;
@@ -574,7 +663,33 @@ function restoreWorkspace(text) {
   candidate.postMessage({ action: 'restore', workspace: archive });
 }
 
-$('load-preset').onclick = () => applyModel(preset($('preset').value));
+$('load-preset').onclick = () => applyModel(preset($('preset').value), true, 0);
+$('case-select').onchange = () => selectCase(Number($('case-select').value));
+$('case-apply').onclick = guarded(() => {
+  const cases = casesOf(model).map((item, index) => index === caseIndex ? {
+    ...item, name: $('case-name').value, weight: numeric('case-weight'),
+  } : item);
+  applyModel(withCases(model, cases));
+});
+function addCase(copy) {
+  const cases = casesOf(model);
+  if (cases.length >= maxCases) return;
+  const base = copy ? cases[caseIndex] : { weight: 1, loads: [] };
+  const title = copy ? base.name.slice(0, 48) + ' · 副本' : '工况';
+  let serial = copy ? 1 : cases.length + 1;
+  const name = () => title + (copy && serial === 1 ? '' : ' ' + serial);
+  while (cases.some(item => item.name === name())) serial++;
+  applyModel(withCases(model, [...cases, { ...base, name: name() }]), true, cases.length);
+}
+$('case-add').onclick = () => addCase(false);
+$('case-copy').onclick = () => addCase(true);
+$('case-delete').onclick = () => {
+  const cases = casesOf(model);
+  if (cases.length < 2 || caseIndex < 0) return;
+  if (!window.confirm('删除工况「' + cases[caseIndex].name + '」及其载荷？')) return;
+  applyModel(withCases(model, cases.filter((_, index) => index !== caseIndex)),
+    true, Math.min(caseIndex, cases.length - 2));
+};
 $('apply-model').onclick = guarded(() => {
   const input = Object.fromEntries(fields.map(id => [id, numeric(id)]));
   const { nx, ny, ...properties } = input;
@@ -652,7 +767,7 @@ $('file').onchange = guarded(async () => {
     restoreWorkspace(text);
     return;
   }
-  applyModel(value?.model ?? value);
+  applyModel(value?.model ?? value, true, 0);
 });
 $('save').onclick = guarded(() => {
   localStorage.setItem('topomeld-model-v1', JSON.stringify(model));
@@ -661,7 +776,7 @@ $('save').onclick = guarded(() => {
 $('restore').onclick = guarded(() => {
   const saved = localStorage.getItem('topomeld-model-v1');
   if (!saved) throw new Error('此浏览器还没有保存的模型。');
-  applyModel(JSON.parse(saved));
+  applyModel(JSON.parse(saved), true, 0);
 });
 $('workspace').onchange = guarded(() => {
   const action = $('workspace').value;
@@ -685,7 +800,7 @@ $('workspace-file').onchange = guarded(async () => {
   const [file] = $('workspace-file').files;
   $('workspace-file').value = '';
   if (!file) return;
-  if (file.size > workspaceMaxBytes) throw new Error('工作区存档超过 512 KiB。');
+  if (file.size > workspaceMaxBytes) throw new Error('工作区存档超过 2 MiB。');
   restoreWorkspace(await file.text());
 });
 $('export').onchange = guarded(() => {
@@ -703,10 +818,14 @@ fetch('/package.json').then(response => response.json()).then(meta => {
 }).catch(() => {});
 let landingStatus = '编辑模型，或直接运行有限元与优化。';
 const modelPrefix = '#model=';
-if (location.hash.startsWith(modelPrefix)) {
+const modelTransfer = /^#entity=(topomeld-transfer-[a-f\d-]+)$/.exec(location.hash);
+if (location.hash.startsWith(modelPrefix) || modelTransfer) {
   try {
     if (location.hash.length > 100000) throw new Error('模型链接过长。');
-    model = validateModel(JSON.parse(decodeURIComponent(location.hash.slice(modelPrefix.length))));
+    const text = modelTransfer ? localStorage.getItem(modelTransfer[1])
+      : decodeURIComponent(location.hash.slice(modelPrefix.length));
+    if (modelTransfer) localStorage.removeItem(modelTransfer[1]);
+    model = validateModel(JSON.parse(text));
     landingStatus = '已打开阈值实体。可继续编辑或运行有限元。';
   } catch {
     landingStatus = '无法从链接读取模型，已载入悬臂梁。';

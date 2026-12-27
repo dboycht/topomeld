@@ -76,6 +76,24 @@
         <button id="analyze" class="primary">运行有限元</button>
       </div>
       <div class="stage">
+        <div class="case-bar">
+          <label for="case-select">载荷工况</label>
+          <select id="case-select" aria-label="载荷工况"></select>
+          <details id="case-edit">
+            <summary>管理工况</summary>
+            <div class="case-editor">
+              <div class="paired">
+                <label>工况名<input id="case-name" maxlength="64"></label>
+                <label>权重<input id="case-weight" type="number" min="0" max="1000" step="any"></label>
+              </div>
+              <div class="case-actions">
+                <button id="case-apply">应用</button><button id="case-add">新建</button>
+                <button id="case-copy">复制</button><button id="case-delete">删除</button>
+              </div>
+              <p class="hint">材料和支撑共用。编辑载荷时，节点只属于当前工况。</p>
+            </div>
+          </details>
+        </div>
         <div class="stage-bar">
           <div id="views" class="tabs" aria-label="显示场">
             <button data-view="density" aria-pressed="true">密度</button><button data-view="stress" aria-pressed="false">应力</button>
@@ -105,7 +123,7 @@
           </div>
           <div class="geometry-results">
             <table>
-              <thead><tr><th>计算模型</th><th>材料比例</th><th>柔度 (N·mm)</th><th>最大位移 (mm)</th></tr></thead>
+              <thead><tr><th>计算模型</th><th>材料比例</th><th id="geometry-compliance-label">柔度 (N·mm)</th><th id="geometry-displacement-label">最大位移 (mm)</th></tr></thead>
               <tbody id="geometry-metrics"></tbody>
             </table>
             <p class="hint" id="geometry-status" role="status" aria-live="polite"></p>
@@ -131,12 +149,23 @@
     <aside class="panel result-panel">
       <div class="panel-title"><span>求解与指标</span><small>SOLVER</small></div>
       <div class="metrics">
-        <div><span>柔度</span><strong id="compliance">—</strong><small>N·mm</small></div>
+        <div><span id="compliance-caption">柔度</span><strong id="compliance">—</strong><small>N·mm</small></div>
         <div><span>材料体积分数</span><strong id="volume">100.0%</strong></div>
         <div><span>最大位移</span><strong id="displacement">—</strong><small>mm</small></div>
         <div><span>最大等效应力</span><strong id="stress">—</strong><small>MPa</small></div>
       </div>
       <p id="residual" class="hint"></p>
+      <div class="section" id="case-results" hidden>
+        <h2>工况对照</h2>
+        <p id="worst-case" class="hint"></p>
+        <div class="case-table-wrap">
+          <table>
+            <thead><tr><th>工况</th><th>权重</th><th>柔度<br>(N·mm)</th><th>应力<br>(MPa)</th><th>位移<br>(mm)</th></tr></thead>
+            <tbody id="case-metrics"></tbody>
+          </table>
+        </div>
+        <p class="hint">应力、位移为各工况峰值。点击工况查看对应场与反力。</p>
+      </div>
       <div class="section">
         <h2>优化参数</h2>
         <label class="wide">算法<select id="method"><option value="simp">SIMP · 密度拓扑优化</option><option value="genetic">遗传算法 · 密度基因</option></select></label>

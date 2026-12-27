@@ -1,4 +1,12 @@
 export const node = (x, y, nx) => y * (nx + 1) + x;
+export const maxCases = 6;
+export const casesOf = model => model.schema === 2 ? model.loadCases
+  : [{ name: '工况 1', weight: 1, loads: model.loads }];
+
+export function withCases(model, loadCases) {
+  const { loads, ...common } = model;
+  return { ...common, schema: 2, loadCases };
+}
 
 export function preset(kind = 'cantilever') {
   const bridge = kind === 'bridge';
@@ -22,8 +30,8 @@ function check(condition, message) {
 }
 
 export function validateModel(input) {
-  check(input?.schema === 1, '文件格式无效，需要 TopoMeld 模型（schema 1）。');
-  const { nx, ny, width, height, thickness, young, poisson, name, mask, supports, loads } = input;
+  check(input?.schema === 1 || input?.schema === 2, '文件格式无效，需要 TopoMeld 模型（schema 1 或 2）。');
+  const { schema, nx, ny, width, height, thickness, young, poisson, name, mask, supports } = input;
   check(Number.isInteger(nx) && Number.isInteger(ny) && nx >= 2 && ny >= 2
     && nx <= 96 && ny <= 64 && nx * ny <= 3200, '网格范围为 2–96 × 2–64，最多 3200 单元。');
   const range = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
@@ -38,16 +46,26 @@ export function validateModel(input) {
     && items.every(item => Number.isInteger(item?.id) && item.id >= 0 && item.id < maxNode && valid(item));
   check(boundary(supports, s => typeof s.x === 'boolean' && typeof s.y === 'boolean' && (s.x || s.y)),
     '支撑节点、约束方向或重复节点无效。');
-  check(boundary(loads, l => range(l.fx, -1e9, 1e9) && range(l.fy, -1e9, 1e9) && (l.fx || l.fy)),
-    '载荷节点、分量或重复节点无效。');
-  return { schema: 1, nx, ny, width, height, thickness, young, poisson,
+  const cases = casesOf(input);
+  check(Array.isArray(cases) && cases.length >= 1 && cases.length <= maxCases,
+    '模型需要 1–' + maxCases + ' 个载荷工况。');
+  const validCases = cases.map(item => {
+    const label = typeof item?.name === 'string' ? item.name.trim() : '';
+    check(label.length > 0 && label.length <= 64 && range(item.weight, 0, 1000),
+      '工况名称须为 1–64 字符，权重范围为 0–1000。');
+    check(boundary(item.loads, l => range(l.fx, -1e9, 1e9) && range(l.fy, -1e9, 1e9) && (l.fx || l.fy)),
+      '工况「' + label + '」的载荷节点、分量或重复节点无效。');
+    return { name: label, weight: item.weight, loads: item.loads.map(({ id, fx, fy }) => ({ id, fx, fy })) };
+  });
+  check(new Set(validCases.map(item => item.name)).size === validCases.length, '工况名称须唯一。');
+  return { schema, nx, ny, width, height, thickness, young, poisson,
     name: typeof name === 'string' ? name.trim().slice(0, 80) || '新建模型' : '新建模型',
     mask: [...mask], supports: supports.map(({ id, x, y }) => ({ id, x, y })),
-    loads: loads.map(({ id, fx, fy }) => ({ id, fx, fy })) };
+    ...(schema === 1 ? { loads: validCases[0].loads } : { loadCases: validCases }) };
 }
 
 export function remesh(model, nx, ny) {
-  validateModel({ ...model, nx, ny, mask: Array(ny * nx).fill(1), supports: [], loads: [] });
+  validateModel({ ...model, schema: 1, nx, ny, mask: Array(ny * nx).fill(1), supports: [], loads: [] });
   const mask = Array.from({ length: nx * ny }, (_, i) => {
     const x = Math.floor((i % nx + 0.5) * model.nx / nx);
     const y = Math.floor((Math.floor(i / nx) + 0.5) * model.ny / ny);
@@ -56,17 +74,20 @@ export function remesh(model, nx, ny) {
   const remap = id => node(Math.round(id % (model.nx + 1) * nx / model.nx),
     Math.round(Math.floor(id / (model.nx + 1)) * ny / model.ny), nx);
   const supports = new Map();
-  const loads = new Map();
   for (const s of model.supports) {
     const id = remap(s.id);
     const previous = supports.get(id);
     supports.set(id, { id, x: s.x || !!previous?.x, y: s.y || !!previous?.y });
   }
-  for (const l of model.loads) {
-    const id = remap(l.id);
-    const previous = loads.get(id);
-    loads.set(id, { id, fx: l.fx + (previous?.fx ?? 0), fy: l.fy + (previous?.fy ?? 0) });
-  }
-  return validateModel({ ...model, nx, ny, mask, supports: [...supports.values()],
-    loads: [...loads.values()].filter(l => l.fx || l.fy) });
+  const cases = casesOf(model).map(item => {
+    const loads = new Map();
+    for (const l of item.loads) {
+      const id = remap(l.id);
+      const previous = loads.get(id);
+      loads.set(id, { id, fx: l.fx + (previous?.fx ?? 0), fy: l.fy + (previous?.fy ?? 0) });
+    }
+    return { ...item, loads: [...loads.values()].filter(l => l.fx || l.fy) };
+  });
+  const next = { ...model, nx, ny, mask, supports: [...supports.values()] };
+  return validateModel(model.schema === 1 ? { ...next, loads: cases[0].loads } : withCases(next, cases));
 }

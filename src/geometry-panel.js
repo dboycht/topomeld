@@ -8,6 +8,7 @@ export function geometryPanel({ format, percent, download }) {
   let result;
   let solver;
   let message;
+  let loads = [];
   let failed = false;
 
   function cancel() {
@@ -18,7 +19,7 @@ export function geometryPanel({ format, percent, download }) {
   function paint() {
     if (!source || $('workbench').hidden) return;
     drawMesh($('density'), { model: source.model, frame: source.frame, blend: 1, view: 'density',
-      grid: false, selected: null, phase: 1 });
+      grid: false, selected: null, phase: 1, loads });
     drawOutline($('outline'), geometry);
   }
 
@@ -40,6 +41,8 @@ export function geometryPanel({ format, percent, download }) {
       row('阈值实体', geometry.fraction, result),
     );
     $('status').textContent = message || '面积 ' + format(geometry.area) + ' mm² · 复算后可验证支撑与载荷，并在新标签页打开实体。';
+    $('compliance-label').textContent = source.model.schema === 2 ? '加权柔度 (N·mm)' : '柔度 (N·mm)';
+    $('displacement-label').textContent = source.model.schema === 2 ? '工况峰值位移 (mm)' : '最大位移 (mm)';
     $('status').classList.toggle('error', failed);
     $('value').textContent = geometry.threshold.toFixed(2);
     $('solve').disabled = Boolean(solver);
@@ -89,9 +92,24 @@ export function geometryPanel({ format, percent, download }) {
   $('apply').onclick = () => {
     if (!result) return;
     const target = new URL('/', location.href);
-    target.hash = 'model=' + encodeURIComponent(JSON.stringify({
+    const serialized = JSON.stringify({
       ...geometry.model, name: geometry.model.name.slice(0, 65) + ' · 阈值 ' + geometry.threshold.toFixed(2),
-    }));
+    });
+    const encoded = encodeURIComponent(serialized);
+    if (encoded.length < 90000) target.hash = 'model=' + encoded;
+    else {
+      try {
+        const key = 'topomeld-transfer-' + crypto.randomUUID();
+        localStorage.setItem(key, serialized);
+        setTimeout(() => localStorage.removeItem(key), 30000);
+        target.hash = 'entity=' + key;
+      } catch {
+        message = '无法打开大型实体，浏览器临时存储不可用。';
+        failed = true;
+        update();
+        return;
+      }
+    }
     const link = document.createElement('a');
     link.href = target;
     link.target = '_blank';
@@ -101,7 +119,8 @@ export function geometryPanel({ format, percent, download }) {
   new ResizeObserver(paint).observe($('density'));
 
   return {
-    sync(visible, model, frame) {
+    sync(visible, model, frame, activeLoads) {
+      loads = activeLoads;
       $('view').disabled = !frame?.density;
       $('workbench').hidden = !visible;
       if (!visible) {

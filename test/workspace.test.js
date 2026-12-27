@@ -40,7 +40,7 @@ test('archive rejects corruption, incompatible solver and unsafe input size', ()
   assert.throws(() => parse({ engine: 'future-engine' }), /不兼容/);
   assert.throws(() => parse({ cursor: 999 }), /当前帧/);
   assert.throws(() => parse({ settings: { ...snapshot.settings, seed: 0 } }), /参数/);
-  assert.throws(() => decodeWorkspace(' '.repeat(workspaceMaxBytes + 1)), /512 KiB/);
+  assert.throws(() => decodeWorkspace(' '.repeat(workspaceMaxBytes + 1)), /2 MiB/);
   assert.throws(() => decodeWorkspace('{'), /解析/);
   assert.throws(() => decodeWorkspace(JSON.stringify(snapshot.model)), /格式/);
   assert.throws(() => replayWorkspace(parse({ run: { ...snapshot.run, checkpoints: [1] }, cursor: 0 })), /不一致/);

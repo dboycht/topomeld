@@ -1,4 +1,4 @@
-import { node, validateModel } from './model.js';
+import { casesOf, node, validateModel } from './model.js';
 
 export const minStiffness = 1e-4;
 export const stiffnessScale = (density, p) => minStiffness + (1 - minStiffness) * density ** p;
@@ -63,13 +63,12 @@ function requireConnected(mask, nx, ny) {
 
 export function assemble(input) {
   const model = validateModel(input);
-  const { nx, ny, mask, supports, loads } = model;
+  const { nx, ny, mask, supports } = model;
   requireConnected(mask, nx, ny);
   const count = (nx + 1) * (ny + 1);
   const size = 2 * count;
   const present = new Uint8Array(count);
   const fixed = new Uint8Array(size);
-  const f = new Float64Array(size);
   const elements = [];
   mask.forEach((value, cell) => {
     if (!value) return;
@@ -83,12 +82,6 @@ export function assemble(input) {
     fixed[2 * id] = Number(x);
     fixed[2 * id + 1] = Number(y);
   }
-  for (const { id, fx, fy } of loads) {
-    if (!present[id]) throw new Error('存在不与材料域相连的载荷节点。');
-    f[2 * id] = fx;
-    f[2 * id + 1] = fy;
-  }
-  if (!loads.length) throw new Error('请至少施加一个非零载荷。');
   const free = [];
   const indexed = new Int32Array(size).fill(-1);
   for (let i = 0; i < count; i++) {
@@ -100,19 +93,30 @@ export function assemble(input) {
       free.push(dof);
     }
   }
-  if (!free.some(dof => f[dof] !== 0)) throw new Error('至少一个载荷分量必须作用于自由度。');
+  const cases = casesOf(model).map(({ name, weight, loads }) => {
+    const prefix = model.schema === 2 ? '工况「' + name + '」 · ' : '';
+    const f = new Float64Array(size);
+    for (const { id, fx, fy } of loads) {
+      if (!present[id]) throw new Error(prefix + '存在不与材料域相连的载荷节点。');
+      f[2 * id] = fx;
+      f[2 * id + 1] = fy;
+    }
+    if (!loads.length) throw new Error(prefix + '请至少施加一个非零载荷。');
+    if (!free.some(dof => f[dof] !== 0)) throw new Error(prefix + '至少一个载荷分量必须作用于自由度。');
+    return { name, weight, f };
+  });
+  if (!cases.some(item => item.weight > 0)) throw new Error('至少一个工况的优化权重须大于 0。');
   let bandwidth = 0;
   for (const element of elements) {
     element.rows = element.dofs.map(dof => indexed[dof]);
     const active = element.rows.filter(i => i >= 0);
     if (active.length) bandwidth = Math.max(bandwidth, Math.max(...active) - Math.min(...active));
   }
-  return { model, elements, free, f, fixed, bandwidth, ...section(model) };
+  return { model, elements, free, cases, fixed, bandwidth, ...section(model) };
 }
 
-function solveBand(lower, rhs, band) {
+function factorBand(lower, n, band) {
   const span = band + 1;
-  const n = rhs.length;
   let scale = 0;
   for (let i = 0; i < n; i++) scale = Math.max(scale, lower[i * span]);
   for (let row = 0; row < n; row++) {
@@ -132,6 +136,11 @@ function solveBand(lower, rhs, band) {
       }
     }
   }
+}
+
+function solveBand(lower, rhs, band) {
+  const span = band + 1;
+  const n = rhs.length;
   for (let i = 0; i < n; i++) {
     for (let j = Math.max(0, i - band); j < i; j++) rhs[i] -= lower[i * span + i - j] * rhs[j];
     rhs[i] /= lower[i * span];
@@ -144,7 +153,7 @@ function solveBand(lower, rhs, band) {
 }
 
 export function analyze(mesh, density, penalty = 3, fields = true) {
-  const { model, elements, k, centerStress, free, f, fixed, bandwidth } = mesh;
+  const { model, elements, k, free, cases, bandwidth } = mesh;
   const span = bandwidth + 1;
   const lower = new Float64Array(free.length * span);
   const weights = elements.map(({ cell }) => density ? stiffnessScale(density[cell], penalty) : 1);
@@ -158,6 +167,31 @@ export function analyze(mesh, density, penalty = 3, fields = true) {
       }
     }
   });
+  factorBand(lower, free.length, bandwidth);
+  if (model.schema === 1) return evaluateCase(mesh, cases[0].f, lower, weights, fields);
+
+  const results = [];
+  const energy = fields ? new Float64Array(model.mask.length) : null;
+  let compliance = 0;
+  for (const { name, weight, f } of cases) {
+    if (!fields && weight === 0) continue;
+    const { energy: local, ...result } = evaluateCase(mesh, f, lower, weights, fields);
+    compliance += weight * result.compliance;
+    if (fields) {
+      for (const { cell } of elements) energy[cell] += weight * local[cell];
+      results.push({ name, weight, ...result });
+    }
+  }
+  if (!(compliance > 0 && Number.isFinite(compliance))) throw new Error('加权柔度超出数值范围。');
+  if (!fields) return { compliance };
+  const peak = key => Math.max(...results.map(result => result[key]));
+  const worstCase = results.reduce((worst, item, index) => item.compliance > results[worst].compliance ? index : worst, 0);
+  return { compliance, energy, cases: results, worstCase,
+    maxStress: peak('maxStress'), maxDisplacement: peak('maxDisplacement'), residual: peak('residual') };
+}
+
+function evaluateCase(mesh, f, lower, weights, fields) {
+  const { model, elements, k, centerStress, free, fixed, bandwidth } = mesh;
   const result = solveBand(lower, Float64Array.from(free, i => f[i]), bandwidth);
   const displacement = new Float64Array(f.length);
   let compliance = 0;

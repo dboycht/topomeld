@@ -1,10 +1,10 @@
-import { validateModel } from './model.js';
+import { casesOf, validateModel } from './model.js';
 import { analyze, assemble } from './fea.js';
 import { createOptimizer } from './optimize.js';
 
 export const workspaceSchema = 'topomeld.workspace.v1';
 export const workspaceEngine = 'q4-simp-genetic-1';
-export const workspaceMaxBytes = 512 * 1024;
+export const workspaceMaxBytes = 2 * 1024 * 1024;
 
 function requireValue(condition, message) {
   if (!condition) throw new Error(message);
@@ -25,6 +25,10 @@ export function validateWorkspace(value) {
   requireValue(value?.schema === workspaceSchema, '工作区存档格式无效或版本不兼容。');
   requireValue(value.engine === workspaceEngine, '工作区求解器版本不兼容，无法复现历史。');
   const model = validateModel(value.model);
+  const caseIndex = value.caseIndex ?? 0;
+  const count = casesOf(model).length;
+  requireValue(Number.isInteger(caseIndex) && within(caseIndex, count > 1 ? -1 : 0, count - 1)
+    && !(caseIndex === -1 && value.view === 'deformed'), '存档中的工况选择无效。');
   const settings = recipe(value.settings);
   const { limit, view, linear, cursor } = value;
   requireValue(Number.isInteger(limit) && within(limit, 1, 200)
@@ -53,11 +57,11 @@ export function validateWorkspace(value) {
     reference = { label, volume, compliance, maxDisplacement };
   }
   return { schema: workspaceSchema, engine: workspaceEngine, model, settings, limit, view,
-    display: { grid, animation, threshold, pads }, linear, cursor, run, reference };
+    display: { grid, animation, threshold, pads }, linear, cursor, caseIndex, run, reference };
 }
 
 export function decodeWorkspace(text) {
-  requireValue(new TextEncoder().encode(text).length <= workspaceMaxBytes, '工作区存档超过 512 KiB。');
+  requireValue(new TextEncoder().encode(text).length <= workspaceMaxBytes, '工作区存档超过 2 MiB。');
   let value;
   try { value = JSON.parse(text); } catch { throw new Error('工作区 JSON 无法解析。'); }
   return validateWorkspace(value);

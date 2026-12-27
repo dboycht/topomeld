@@ -255,9 +255,9 @@ try {
   });
   const uploadWorkspace = path => call('DOM.setFileInputFiles', { nodeId: workspaceInput, files: [path] });
   const oversized = resolve(temp, 'oversized.json');
-  await writeFile(oversized, ' '.repeat(512 * 1024 + 1));
+  await writeFile(oversized, ' '.repeat(2 * 1024 * 1024 + 1));
   await uploadWorkspace(oversized);
-  await untilText('status', '超过 512 KiB');
+  await untilText('status', '超过 2 MiB');
   const incompatible = resolve(temp, 'incompatible.json');
   await writeFile(incompatible, JSON.stringify({ ...archive, engine: 'future-engine' }));
   await uploadWorkspace(incompatible);
@@ -283,12 +283,120 @@ try {
   assert.equal(await text('compliance'), genetic);
   assert.equal(await text('frame-label'), '3 / 3');
 
+  await input('preset', 'cantilever');
+  await click('#load-preset');
+  await click('#case-edit summary');
+  await click('#case-add');
+  await click('#analyze');
+  await untilText('status', '工况 2');
+  await untilText('status', '非零载荷');
+  await click('#case-delete');
+  await untilText('status', '模型已更新');
+  await click('#case-copy');
+  await input('case-name', '横向工况');
+  await input('case-weight', 0.65);
+  await click('#case-apply');
+  await click('#case-edit summary');
+  await click('[data-tool=load]');
+  await input('fx', 650);
+  await input('fy', 0);
+  await cell(48, 12);
+  await input('fx', 200);
+  await input('fy', -200);
+  await cell(48, 16);
+  await click('#analyze');
+  await untilText('status', '有限元求解完成');
+  await untilText('compliance-caption', '加权柔度');
+  await untilText('case-metrics', '横向工况');
+  await untilText('case-metrics', '0.65');
+  await untilText('boundary-count', '2 载荷');
+  assert.match(await text('boundaries'), /650, 0 N/);
+  const weighted = await text('compliance');
+  const field = await text('stress');
+  await input('case-select', 0);
+  await untilText('boundary-count', '1 载荷');
+  assert.notEqual(await text('stress'), field);
+  assert.equal(await text('compliance'), weighted);
+  await click('[data-view=deformed]');
+  await input('case-select', -1);
+  await untilText('view-label', '包络');
+  assert.equal(await evaluate("document.querySelector('[data-view=deformed]').disabled"), true);
+  assert.match(await text('boundary-count'), /请选择工况/);
+  await click('[data-view=stress]');
+  await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await delay(100);
+  await shot('topomeld-1440x1000-multicase-envelope');
+
+  await input('method', 'simp');
+  await input('limit', 24);
+  await click('#restart');
+  await eventually(async () => Number((await text('frame-label')).split(' / ')[0]) >= 2, 'multi-case optimization');
+  await input('case-select', 1);
+  await untilText('status', '已达到迭代上限');
+  assert.equal(await text('frame-label'), '24 / 24');
+  assert.equal(await text('volume'), '42.0%');
+  const multiCost = await text('compliance');
+  await input('seek', 19, 'input');
+  await input('workspace', 'save');
+  await click('#load-preset');
+  await input('workspace', 'restore');
+  await untilText('status', '工作区已恢复');
+  assert.equal(await text('frame-label'), '19 / 24');
+  assert.equal(await evaluate(get('case-select') + '.value'), '1');
+  await click('#play');
+  await untilText('status', '已达到迭代上限');
+  assert.equal(await text('compliance'), multiCost);
+  await delay(240);
+  await shot('topomeld-1440x1000-multicase-optimization');
+  await click('[data-view=geometry]');
+  await input('geometry-threshold', 0.25, 'input');
+  await click('#geometry-solve');
+  await eventually(async () => (await text('geometry-status')).includes('实体复算完成')
+    || (await text('geometry-status')).includes('复算失败'), 'multicase binary solve');
+  if ((await text('geometry-status')).includes('复算失败')) {
+    await input('geometry-threshold', 0, 'input');
+    await click('#geometry-solve');
+  }
+  await untilText('geometry-status', '实体复算完成');
+  assert.match(await text('geometry-compliance-label'), /加权/);
+  await shot('topomeld-1440x1000-multicase-geometry');
+  await input('export', 'run');
+  const multiResult = await eventually(async () => {
+    for (const name of await readdir(temp)) {
+      if (!name.startsWith('topomeld-results') || !name.endsWith('.json')) continue;
+      const result = JSON.parse(await readFile(resolve(temp, name), 'utf8'));
+      if (result.model.schema === 2) return result;
+    }
+    return null;
+  }, 'multicase results');
+  assert.equal(multiResult.model.schema, 2);
+  assert.equal(multiResult.result.result.cases.length, 2);
+  assert.equal(multiResult.history[24].cases.length, 2);
+  await click('#geometry-apply');
+  const multiTab = await eventually(async () => (await (await fetch(address + '/json/list')).json())
+    .find(page => page.type === 'page' && page.id !== tab.id && page.url.startsWith(base)), 'applied multicase model tab');
+  const multiSession = (await call('Target.attachToTarget', { targetId: multiTab.id, flatten: true })).sessionId;
+  await eventually(() => evaluate(get('title') + "?.textContent.includes('阈值')", multiSession), 'multicase solid title');
+  assert.equal(await evaluate(get('case-select') + '.options.length', multiSession), 3);
+  await evaluate(get('analyze') + '.click()', multiSession);
+  await eventually(() => evaluate(get('status') + "?.textContent.includes('有限元求解完成')", multiSession),
+    'applied multi-case model analysis');
+  await call('Target.closeTarget', { targetId: multiTab.id });
+  assert.equal(await text('frame-label'), '24 / 24');
+  await click('[data-view=density]');
+  await input('method', 'genetic');
+  await input('limit', 3);
+  await click('#restart');
+  await untilText('status', '已达到迭代上限');
+  assert.equal(await text('frame-label'), '3 / 3');
+  await untilText('case-metrics', '横向工况');
+
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await delay(220);
   assert.equal(await evaluate('document.documentElement.scrollWidth'), 390);
   await shot('topomeld-390x844-mobile');
   assert.deepEqual(runtimeErrors, []);
-  console.log('Browser smoke passed: FEA, animation, brush, boundaries, import, save/restore, optimization replay, exports, binary geometry FEA and independent tab, mobile.');
+  console.log('Browser smoke passed: model editing, legacy and multicase FEA, envelopes, optimization, geometry, archives, exports, mobile.');
 } finally {
   socket?.close();
   child.kill();

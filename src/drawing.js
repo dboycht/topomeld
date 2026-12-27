@@ -1,3 +1,6 @@
+import { casesOf } from './model.js';
+import { nodeMagnitude } from './case-fields.js';
+
 const densityStops = [[24, 37, 39], [104, 68, 49], [212, 120, 69], [255, 211, 146]];
 const thermalStops = [[35, 59, 99], [51, 154, 154], [241, 187, 105], [255, 98, 75]];
 
@@ -33,7 +36,8 @@ export function placement(canvas, model) {
   return { scale, left, top, dx: model.width * scale / model.nx, dy: model.height * scale / model.ny };
 }
 
-export function drawMesh(canvas, { model, frame, previous, blend, view, grid, selected, phase }) {
+export function drawMesh(canvas, { model, frame, previous, blend, view, grid, selected, phase,
+  field = frame?.result, loads = casesOf(model)[0].loads }) {
   const { ctx, width, height } = prepare(canvas);
   const { nx, ny, mask } = model;
   const { left, top, dx, dy, scale } = placement(canvas, model);
@@ -45,9 +49,9 @@ export function drawMesh(canvas, { model, frame, previous, blend, view, grid, se
     for (let y = 12; y < height; y += 21) ctx.fillRect(x, y, 1, 1);
   }
 
-  const result = frame?.result;
+  const result = field;
   const thermal = view === 'stress' || view === 'displacement';
-  const deform = view === 'deformed' && result;
+  const deform = view === 'deformed' && result?.displacement;
   const amp = deform && result.maxDisplacement ? Math.min(nx * dx, ny * dy) * 0.18 * phase / result.maxDisplacement : 0;
   function point(id, deformed) {
     const x = id % (nx + 1);
@@ -76,8 +80,7 @@ export function drawMesh(canvas, { model, frame, previous, blend, view, grid, se
     let value = old + (current - old) * blend;
     if (view === 'stress' && result) value = result.stress[cell] / (result.maxStress || 1);
     if (view === 'displacement' && result) {
-      value = ids.reduce((sum, n) => sum + Math.hypot(result.displacement[2 * n],
-        result.displacement[2 * n + 1]), 0) / (4 * (result.maxDisplacement || 1));
+      value = ids.reduce((sum, n) => sum + nodeMagnitude(result, n), 0) / (4 * (result.maxDisplacement || 1));
     }
     ctx.fillStyle = kind === 2 && !thermal ? '#83d8bc' : color(thermal ? thermalStops : densityStops, value);
     ctx.strokeStyle = 'rgba(15, 25, 25, 0.32)';
@@ -115,8 +118,8 @@ export function drawMesh(canvas, { model, frame, previous, blend, view, grid, se
     ctx.stroke();
     if (x && y) ctx.fillRect(px - 5, py + 7, 10, 1.5);
   }
-  const maxLoad = Math.max(1, ...model.loads.map(l => Math.hypot(l.fx, l.fy)));
-  for (const { id, fx, fy } of model.loads) {
+  const maxLoad = Math.max(1, ...loads.map(l => Math.hypot(l.fx, l.fy)));
+  for (const { id, fx, fy } of loads) {
     const [x, y] = point(id, Boolean(deform));
     const angle = Math.atan2(-fy, fx);
     const length = 14 + 25 * Math.hypot(fx, fy) / maxLoad;
