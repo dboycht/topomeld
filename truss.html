@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#121719">
+  <meta name="theme-color" content="#edf1f4">
   <title>TopoMeld · 三维桁架实验室</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/truss.css">
 </head>
 <body>
   <header class="top">
-    <div class="branding"><div class="mark" aria-hidden="true">◩</div><div><strong>TopoMeld</strong><small>STRUCTURAL DESIGN LAB</small></div></div>
+    <div class="branding"><strong>TopoMeld</strong><span>三维桁架</span></div>
     <a class="lab-link" href="/" target="_blank" rel="noopener" title="在新标签页打开二维工作台">二维工作台</a>
     <div class="file-actions">
       <button popovertarget="quick-guide" class="guide-open">快速上手</button>
@@ -20,7 +20,7 @@
       <button id="truss-restore">读取存档</button>
       <button id="truss-export">导出 JSON</button>
     </div>
-    <span class="local"><i></i> 本地工作区</span>
+    <span class="local">本地工作区</span>
   </header>
   <section id="quick-guide" popover aria-labelledby="guide-title">
     <button popovertarget="quick-guide" popovertargetaction="hide">关闭</button>
@@ -85,7 +85,7 @@
     </aside>
     <section class="studio truss-studio" aria-label="三维视图和求解">
       <div class="stage-heading">
-        <div><div class="eyebrow">SPATIAL TRUSS / 3D</div><h1 id="truss-title"></h1></div>
+        <div><div class="eyebrow">空间杆单元</div><h1 id="truss-title"></h1></div>
         <button id="truss-solve" class="primary">求解桁架</button>
       </div>
       <div class="stage">

@@ -1,4 +1,5 @@
 export const defaultCamera = { yaw: -0.96, pitch: 0.38, zoom: 1 };
+export const nodeFill = '#e4edf5';
 
 function basis(camera) {
   const s = Math.sin(camera.yaw);
@@ -52,8 +53,8 @@ function niceStep(value) {
 
 function axialColor(value, extent) {
   const strength = Math.sqrt(Math.min(1, Math.abs(value) / (extent || 1)));
-  const base = [93, 115, 111];
-  const target = value < 0 ? [86, 194, 237] : [255, 173, 99];
+  const base = [98, 113, 125];
+  const target = value < 0 ? [29, 102, 166] : [175, 79, 25];
   return 'rgb(' + base.map((v, i) => Math.round(v + strength * (target[i] - v))).join(' ') + ')';
 }
 
@@ -69,9 +70,9 @@ export function drawTruss(canvas, model, result, camera, options) {
   }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#101718';
+  ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = '#2b3737';
+  ctx.fillStyle = '#c1ccd6';
   for (let x = 12; x < width; x += 21) {
     for (let y = 12; y < height; y += 21) ctx.fillRect(x, y, 1, 1);
   }
@@ -97,7 +98,7 @@ export function drawTruss(canvas, model, result, camera, options) {
   const margin = span * 0.10;
   const gridX = [Math.floor((lo[0] - margin) / step), Math.ceil((hi[0] + margin) / step)];
   const gridY = [Math.floor((lo[1] - margin) / step), Math.ceil((hi[1] + margin) / step)];
-  ctx.strokeStyle = '#283a3b';
+  ctx.strokeStyle = '#c4d0dc';
   ctx.lineWidth = 1;
   for (let i = gridX[0]; i <= gridX[1]; i++) {
     line(ctx, project([i * step, gridY[0] * step, z]), project([i * step, gridY[1] * step, z]));
@@ -135,11 +136,11 @@ export function drawTruss(canvas, model, result, camera, options) {
     const value = barResult.get(member.id)?.[field];
     const thickness = options.areas ? 1.8 + 5 * Math.sqrt(options.areas[index] / options.areaScale) : 3.3;
     if (active) {
-      ctx.strokeStyle = '#fff5d0';
+      ctx.strokeStyle = '#e3b34b';
       ctx.lineWidth = thickness + 3.2;
       line(ctx, a, b);
     }
-    ctx.strokeStyle = value === undefined || options.color === 'plain' ? '#a8bdba' : axialColor(value, extent);
+    ctx.strokeStyle = value === undefined || options.color === 'plain' ? '#455d71' : axialColor(value, extent);
     ctx.lineWidth = thickness;
     line(ctx, a, b);
   }
@@ -152,15 +153,15 @@ export function drawTruss(canvas, model, result, camera, options) {
     const applied = item.load;
     if (applied.some(Boolean)) {
       const tail = project(position.map((v, i) => v - span * 0.13 * applied[i] / maxLoad));
-      arrow(ctx, tail, at, '#f38186');
+      arrow(ctx, tail, at, '#bc2839');
     }
     const reaction = nodeResult.get(item.id)?.reaction;
     if (options.reactions && reaction?.some(Boolean)) {
       const tip = project(position.map((v, i) => v + span * 0.13 * reaction[i] / maxReaction));
-      arrow(ctx, at, tip, '#b69bf5');
+      arrow(ctx, at, tip, '#7651a6');
     }
     if (item.fixed.some(Boolean)) {
-      ctx.fillStyle = '#7fe1bc';
+      ctx.fillStyle = '#08765b';
       ctx.beginPath();
       ctx.moveTo(x, y + 1);
       ctx.lineTo(x - 7, y + 10);
@@ -168,7 +169,7 @@ export function drawTruss(canvas, model, result, camera, options) {
       ctx.closePath();
       ctx.fill();
     }
-    ctx.fillStyle = item.id === options.selectedNode ? '#ffca87' : '#d5e7e1';
+    ctx.fillStyle = item.id === options.selectedNode ? '#e3b34b' : nodeFill;
     ctx.strokeStyle = '#0f1b1c';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -186,7 +187,7 @@ export function drawTruss(canvas, model, result, camera, options) {
   const hud = { x: 35, y: height - 38 };
   [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((axis, i) => {
     const tip = { x: hud.x + 22 * dot(axis, right), y: hud.y - 22 * dot(axis, up) };
-    const color = ['#ffad63', '#7fe1bc', '#9cc8ef'][i];
+    const color = ['#af4f19', '#08765b', '#1d66a6'][i];
     ctx.strokeStyle = ctx.fillStyle = color;
     ctx.lineWidth = 1.6;
     line(ctx, hud, tip);
@@ -195,7 +196,7 @@ export function drawTruss(canvas, model, result, camera, options) {
   if (scale > 0) {
     const length = niceStep(26 / scale);
     const pixels = scale * length;
-    ctx.fillStyle = '#a1b6af';
+    ctx.fillStyle = '#465d70';
     ctx.textAlign = 'right';
     ctx.fillText(Number(length.toPrecision(4)) + ' mm', width - 14, height - 17);
     ctx.fillRect(width - 14 - pixels, height - 11, pixels, 1);

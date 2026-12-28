@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#121719">
+  <meta name="theme-color" content="#edf1f4">
   <title>TopoMeld · 结构优化工作台</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="top">
-    <div class="branding"><div class="mark" aria-hidden="true">◩</div><div><strong>TopoMeld</strong><small>STRUCTURAL DESIGN LAB</small></div></div>
+    <div class="branding"><strong>TopoMeld</strong><span>二维结构优化</span></div>
     <a class="lab-link" href="/truss.html" target="_blank" rel="noopener" title="在新标签页打开三维桁架">三维桁架</a>
     <div class="file-actions">
       <button popovertarget="quick-guide" class="guide-open">快速上手</button>
@@ -24,7 +24,7 @@
       <input id="workspace-file" type="file" accept=".json,application/json" hidden>
       <select id="export" aria-label="导出"><option value="">导出 ▾</option><option value="model">模型 JSON</option><option value="run">结果、历史 JSON</option><option value="csv">历史 CSV</option><option value="image">当前视图 PNG</option><option value="shape">当前材料几何 JSON</option><option value="svg">当前材料 SVG</option></select>
     </div>
-    <span class="local"><i></i> 本地工作区</span>
+    <span class="local">本地工作区</span>
   </header>
   <section id="quick-guide" popover aria-labelledby="guide-title">
     <button popovertarget="quick-guide" popovertargetaction="hide">关闭</button>
@@ -41,7 +41,7 @@
   </section>
   <main class="layout">
     <aside class="panel model-panel">
-      <div class="panel-title"><span>模型</span><small>MODEL</small></div>
+      <div class="panel-title"><span>模型</span></div>
       <label class="wide">项目名<input id="name" maxlength="80"></label>
       <label class="wide">起始模板<select id="preset">
         <option value="cantilever">悬臂梁</option><option value="bridge">简支桥架</option><option value="blank">新建矩形域</option><option value="empty">新建空白域</option>
@@ -200,7 +200,7 @@
       </div>
     </section>
     <aside class="panel result-panel">
-      <div class="panel-title"><span>求解与指标</span><small>SOLVER</small></div>
+      <div class="panel-title"><span>求解与指标</span></div>
       <div class="metrics">
         <div><span id="compliance-caption">柔度</span><strong id="compliance">—</strong><small>N·mm</small></div>
         <div><span>材料体积分数</span><strong id="volume">100.0%</strong></div>

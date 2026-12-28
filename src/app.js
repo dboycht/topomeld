@@ -262,7 +262,7 @@ function refresh() {
   $('grid').parentElement.hidden = $('deform-motion').parentElement.hidden = showGeometry;
   geometry.sync(showGeometry, model, frame, caseLoads());
   $('title').textContent = model.name;
-  $('model-meta').textContent = 'PLANE STRESS / 2D';
+  $('model-meta').textContent = '二维平面应力';
   $('mesh-label').textContent = model.nx + ' × ' + model.ny + ' 网格 · 材料单元 ' + model.mask.filter(Boolean).length;
   $('compliance').textContent = format(result?.compliance);
   $('volume').textContent = percent(frame?.volume ?? Number(model.mask.some(Boolean)));

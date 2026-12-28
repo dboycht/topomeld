@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm, readdir } from 'node:fs/promis
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { preset } from '../src/model.js';
+import { nodeFill } from '../src/truss-view.js';
 
 const browserExecutable = process.env.TOPOMELD_BROWSER;
 const base = process.env.TOPOMELD_URL || 'http://127.0.0.1:4188';
@@ -585,17 +586,20 @@ smoke: try {
   await click('#show-reactions');
   await delay(110);
   await shot('topomeld-1440x1000-truss-bridge');
+  const nodeRgb = nodeFill.slice(1).match(/../g).map(channel => Number.parseInt(channel, 16));
   const unselectedNode = await evaluate(`(() => {
     const canvas = document.querySelector('#truss-canvas');
     const box = canvas.getBoundingClientRect();
     const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+    const [red, green, blue] = ${JSON.stringify(nodeRgb)};
     for (let i = 0; i < pixels.length; i += 4) {
-      if (pixels[i] !== 213 || pixels[i + 1] !== 231 || pixels[i + 2] !== 225) continue;
+      if (pixels[i] !== red || pixels[i + 1] !== green || pixels[i + 2] !== blue) continue;
       const index = i / 4;
       return [box.left + index % canvas.width * box.width / canvas.width,
         box.top + Math.floor(index / canvas.width) * box.height / canvas.height];
     }
   })()`);
+  assert.ok(unselectedNode, 'an unselected node is visible on the truss canvas');
   const initialNode = await evaluate(get('node-select') + '.value');
   await pointer(...unselectedNode);
   assert.notEqual(await evaluate(get('node-select') + '.value'), initialNode);

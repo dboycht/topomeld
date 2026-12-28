@@ -1,7 +1,7 @@
 import { casesOf } from './model.js';
 import { nodeMagnitude } from './case-fields.js';
 
-const densityStops = [[24, 37, 39], [104, 68, 49], [212, 120, 69], [255, 211, 146]];
+const densityStops = [[235, 242, 248], [176, 201, 223], [87, 134, 177], [36, 78, 116]];
 const thermalStops = [[35, 59, 99], [51, 154, 154], [241, 187, 105], [255, 98, 75]];
 
 function color(stops, value) {
@@ -42,9 +42,9 @@ export function drawMesh(canvas, { model, frame, previous, blend, view, grid, se
   const { nx, ny, mask } = model;
   const { left, top, dx, dy, scale } = placement(canvas, model);
   if (!dx || !dy) return;
-  ctx.fillStyle = '#101718';
+  ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = '#283636';
+  ctx.fillStyle = '#c3ced9';
   for (let x = 12; x < width; x += 21) {
     for (let y = 12; y < height; y += 21) ctx.fillRect(x, y, 1, 1);
   }
@@ -61,7 +61,7 @@ export function drawMesh(canvas, { model, frame, previous, blend, view, grid, se
   }
 
   const outline = () => {
-    ctx.strokeStyle = '#52635e';
+    ctx.strokeStyle = '#6c7c89';
     ctx.setLineDash([4, 4]);
     ctx.strokeRect(left, top, nx * dx, ny * dy);
     ctx.setLineDash([]);
@@ -82,7 +82,7 @@ export function drawMesh(canvas, { model, frame, previous, blend, view, grid, se
     if (view === 'displacement' && result) {
       value = ids.reduce((sum, n) => sum + nodeMagnitude(result, n), 0) / (4 * (result.maxDisplacement || 1));
     }
-    ctx.fillStyle = kind === 2 && !thermal ? '#83d8bc' : color(thermal ? thermalStops : densityStops, value);
+    ctx.fillStyle = kind === 2 && !thermal ? '#83c6a9' : color(thermal ? thermalStops : densityStops, value);
     ctx.strokeStyle = 'rgba(15, 25, 25, 0.32)';
     if (deform) {
       ctx.beginPath();
@@ -105,7 +105,7 @@ export function drawMesh(canvas, { model, frame, previous, blend, view, grid, se
   ctx.lineWidth = 1.4;
   for (const { id, x, y } of model.supports) {
     const [px, py] = point(id, false);
-    ctx.fillStyle = '#8be8ca';
+    ctx.fillStyle = '#84cdb2';
     ctx.strokeStyle = '#182d2b';
     ctx.beginPath();
     if (x && !y) {
@@ -125,7 +125,7 @@ export function drawMesh(canvas, { model, frame, previous, blend, view, grid, se
     const length = 14 + 25 * Math.hypot(fx, fy) / maxLoad;
     const tail = [x - length * Math.cos(angle), y - length * Math.sin(angle)];
     ctx.lineWidth = 2;
-    ctx.strokeStyle = ctx.fillStyle = '#ff896a';
+    ctx.strokeStyle = ctx.fillStyle = '#c12937';
     ctx.beginPath();
     ctx.moveTo(...tail);
     ctx.lineTo(x, y);
@@ -140,13 +140,13 @@ export function drawMesh(canvas, { model, frame, previous, blend, view, grid, se
     const [x, y] = point(selected, Boolean(deform));
     ctx.beginPath();
     ctx.arc(x, y, 5.5, 0, 2 * Math.PI);
-    ctx.strokeStyle = '#f3fff9';
+    ctx.strokeStyle = '#d79b29';
     ctx.stroke();
   }
 
   const bar = Math.min(width * 0.15, nx * dx);
   ctx.font = '10px monospace';
-  ctx.fillStyle = '#9cadab';
+  ctx.fillStyle = '#425565';
   ctx.textAlign = 'right';
   ctx.fillText((bar / scale).toPrecision(2) + ' mm', width - 15, height - 21);
   ctx.fillRect(width - bar - 15, height - 15, bar, 1);
@@ -166,31 +166,31 @@ export function drawHistory(canvas, frames, cursor) {
   const x = i => left + i * (right - left) / Math.max(1, frames.length - 1);
   const y = v => bottom - (v - min + pad) / (max - min + 2 * pad) * (bottom - top);
   ctx.font = '10px monospace';
-  ctx.fillStyle = '#a8b5b1';
+  ctx.fillStyle = '#4b5864';
   if (!frames.length) {
     ctx.fillText('运行优化后，在此查看每一帧的柔度。', 2, height / 2);
     return;
   }
   ctx.textAlign = 'right';
   [top, (top + bottom) / 2, bottom].forEach((py, i) => {
-    ctx.strokeStyle = '#30393a';
+    ctx.strokeStyle = '#d1dae3';
     ctx.beginPath();
     ctx.moveTo(left, py);
     ctx.lineTo(right, py);
     ctx.stroke();
     ctx.fillText((max + pad - i * (max - min + 2 * pad) / 2).toPrecision(3), left - 6, py + 3);
   });
-  ctx.strokeStyle = '#83d8bc';
+  ctx.strokeStyle = '#83c6a9';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   values.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
   ctx.stroke();
-  ctx.strokeStyle = '#a26e3e';
+  ctx.strokeStyle = '#9b6217';
   ctx.beginPath();
   ctx.moveTo(x(cursor), top);
   ctx.lineTo(x(cursor), bottom);
   ctx.stroke();
-  ctx.fillStyle = '#ffb266';
+  ctx.fillStyle = '#165d92';
   ctx.beginPath();
   ctx.arc(x(cursor), y(values[cursor]), 3.5, 0, Math.PI * 2);
   ctx.fill();
@@ -200,13 +200,13 @@ export function drawOutline(canvas, geometry) {
   const { ctx, width, height } = prepare(canvas);
   const { model, rings } = geometry;
   const { left, top, scale } = placement(canvas, model);
-  ctx.fillStyle = '#101718';
+  ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = '#283636';
+  ctx.fillStyle = '#c3ced9';
   for (let x = 12; x < width; x += 21) {
     for (let y = 12; y < height; y += 21) ctx.fillRect(x, y, 1, 1);
   }
-  ctx.strokeStyle = '#52635e';
+  ctx.strokeStyle = '#6c7c89';
   ctx.setLineDash([4, 4]);
   ctx.strokeRect(left, top, model.width * scale, model.height * scale);
   ctx.setLineDash([]);
@@ -221,7 +221,7 @@ export function drawOutline(canvas, geometry) {
     ctx.closePath();
   }
   ctx.fillStyle = '#316b5e';
-  ctx.strokeStyle = '#9deed7';
+  ctx.strokeStyle = '#225b4d';
   ctx.lineWidth = 1.5;
   ctx.fill('evenodd');
   ctx.stroke();
@@ -235,7 +235,7 @@ export function drawShapePreview(canvas, model, preview, draft = []) {
     const { mask, nx, ny } = preview.model;
     mask.forEach((value, i) => {
       if (value === preview.baseMask[i]) return;
-      ctx.fillStyle = value === 0 ? '#101718d9' : value === 2 ? '#73e1bda6' : '#ffb266bf';
+      ctx.fillStyle = value === 0 ? '#fffD' : value === 2 ? '#73e1bda6' : '#427eabc0';
       ctx.fillRect(left + dx * (i % nx), top + dy * (ny - 1 - Math.floor(i / nx)), dx + 0.1, dy + 0.1);
       if (value === 0) {
         ctx.strokeStyle = '#ff9d6f80';
@@ -248,8 +248,8 @@ export function drawShapePreview(canvas, model, preview, draft = []) {
   ctx.beginPath();
   ctx.rect(left, top, dx * model.nx, dy * model.ny);
   ctx.clip();
-  ctx.strokeStyle = '#fff0b8';
-  ctx.fillStyle = '#fff0b8';
+  ctx.strokeStyle = '#a85215';
+  ctx.fillStyle = '#a85215';
   ctx.lineWidth = 1.6;
   ctx.setLineDash([5, 3]);
   for (const ring of preview?.rings ?? [draft]) {
